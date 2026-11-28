@@ -12,7 +12,7 @@ with the basic file operations anyone would expect. It doesn't need to be fancy.
 | Base | CardputerZero Template (C++17, LVGL 9.5, CMake) | Official starting point; matches the store's packaging checks and the look of the official apps. |
 | SMB implementation | libsmb2, in user space | Apps must not run as root, which rules out `mount -t cifs`. libsmb2 is small, supports SMB 2/3 including SMB 3 encryption, and can list shares. |
 | libsmb2 delivery | apt dependency if the device repos have it, otherwise bundle the `.so` | To be settled by checking the device (`apt-cache policy libsmb2-4`). LGPL-2.1, so link dynamically. |
-| Protocol scope | SMB only for v1, behind a `RemoteFs` interface | SFTP (then maybe WebDAV) can be added later as new backends without touching the UI. |
+| Protocol scope | SMB only for v1, behind a `RemoteFs` interface | SFTP, WebDAV, NFS and FTP/FTPS are planned as later backends, added without touching the UI. |
 | Name | NetShares / `netshares` (provisional) | Generic, so it doesn't lock the app to SMB. The package name and share code are **permanent after the first publish**. |
 | Downloads go to | `~/Downloads/NetShares/` by default, changeable | `~/Downloads` is what other store apps (ZeroSend) use. |
 | Settings and servers | `~/.config/netshares/` (store guideline), servers file mode `0600` | |
@@ -89,7 +89,8 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
 7. **File management:** new folder, rename, delete (with confirmation; recursive delete for folders).
 8. **Store release:** our own icon (`assets/images/netshares*.png` are still the Template's), 320×170 screenshots, app-builder.json complete, test on the device, demo video, `czdev publish`.
 
-Later: server discovery (mDNS / WS-Discovery), SFTP backend, resuming transfers, a transfer queue,
+Later: more `RemoteFs` backends (SFTP via libssh, WebDAV, NFS via libnfs in user space, FTP/FTPS),
+server discovery (mDNS / WS-Discovery), resuming transfers, a transfer queue,
 selecting several files at once, text and image preview.
 
 ## Open questions

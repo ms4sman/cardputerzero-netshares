@@ -6,6 +6,16 @@ Browse SMB network shares from an M5Stack CardputerZero, and move files between 
 > [CardputerZero Template](https://github.com/CardputerZero/Template); the SMB features are not built yet.
 > See [docs/ROADMAP.md](docs/ROADMAP.md).
 
+## Heads up: this is vibe coded
+
+To be upfront: as of now, NetShares is almost entirely vibe coded, built with an AI coding assistant
+doing nearly all of the writing. That's not because I can't code. I built this mainly for myself because
+I needed it quickly, and I'm sharing the result in case it's useful to anyone else.
+
+So if parts of it feel a bit vibe-codey, that's because they are. I'm not hiding it or pretending otherwise.
+The main testing it gets is on my own CardputerZero against my own Unraid server, so treat it accordingly. Bug reports and pull requests
+are welcome.
+
 ## What it does
 
 - Save SMB servers (a NAS, Unraid, TrueNAS, Synology, or a Windows or macOS computer) with a user login or guest access
@@ -17,6 +27,15 @@ Browse SMB network shares from an M5Stack CardputerZero, and move files between 
 
 NetShares talks SMB 2 and 3 itself (through [libsmb2](https://github.com/sahlberg/libsmb2)), so it never mounts
 anything and never needs root.
+
+### Planned
+
+SMB comes first. The app is built so other protocols can be added alongside it later:
+
+- **SFTP**: for any NAS or Linux machine with SSH
+- **WebDAV**: Nextcloud and similar, plus NAS WebDAV servers
+- **NFS**: through a user-space client, so still no root
+- **FTP / FTPS**
 
 ## Keys
 
