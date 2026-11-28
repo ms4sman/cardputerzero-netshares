@@ -28,7 +28,7 @@ constexpr SDL_Rect kScreenRect{DesktopSimulatorFrame::kScreenX,
                                view::kScreenWidth,
                                view::kScreenHeight};
 
-uint32_t map_control_key(SDL_Keycode key) {
+uint32_t map_control_key(SDL_Keycode key, uint16_t modifiers) {
     switch (key) {
         case SDLK_RIGHT:
         case SDLK_KP_PLUS:
@@ -50,17 +50,22 @@ uint32_t map_control_key(SDL_Keycode key) {
         case SDLK_RETURN:
             return LV_KEY_ENTER;
         case SDLK_TAB:
+            return (modifiers & KMOD_SHIFT) ? platform::kKeyShiftTab : platform::kKeyTab;
         case SDLK_PAGEDOWN:
-            return LV_KEY_NEXT;
+            return platform::kKeyPageDown;
         case SDLK_PAGEUP:
-            return LV_KEY_PREV;
+            return platform::kKeyPageUp;
         case SDLK_HOME:
             return LV_KEY_HOME;
         case SDLK_END:
             return LV_KEY_END;
+        // PC keyboards have no Help key: F1 stands in for fn+H, and F12 for
+        // fn+J (screenshot) alongside PrintScreen.
         case SDLK_PRINTSCREEN:
+        case SDLK_F12:
             return platform::kKeyPrintScreen;
         case SDLK_HELP:
+        case SDLK_F1:
             return platform::kKeyHelp;
         case SDLK_4:
         case SDLK_KP_4:
@@ -289,6 +294,25 @@ void DesktopSimulatorFrame::set_dark_mode(bool dark_mode) {
     render();
 }
 
+bool DesktopSimulatorFrame::save_screen_png(const char* path) const {
+    // The framebuffer is XRGB8888: bytes B, G, R, X in memory.
+    std::vector<uint8_t> rgb(framebuffer_.size() * 3U);
+    for (size_t i = 0; i < framebuffer_.size(); ++i) {
+        const uint32_t pixel = framebuffer_[i];
+        rgb[i * 3U + 0U] = static_cast<uint8_t>(pixel >> 16U);
+        rgb[i * 3U + 1U] = static_cast<uint8_t>(pixel >> 8U);
+        rgb[i * 3U + 2U] = static_cast<uint8_t>(pixel);
+    }
+    png_image image{};
+    image.version = PNG_IMAGE_VERSION;
+    image.width = view::kScreenWidth;
+    image.height = view::kScreenHeight;
+    image.format = PNG_FORMAT_RGB;
+    const bool ok = png_image_write_to_file(&image, path, 0, rgb.data(), 0, nullptr) != 0;
+    png_image_free(&image);
+    return ok;
+}
+
 void DesktopSimulatorFrame::flush_cb(lv_display_t* display, const lv_area_t* area, uint8_t* px_map) {
     LV_UNUSED(area);
     LV_UNUSED(px_map);
@@ -370,10 +394,13 @@ void DesktopSimulatorFrame::handle_event(const SDL_Event& event, bool& running) 
             return;
         case SDL_KEYDOWN:
         case SDL_KEYUP: {
+            const auto control = map_control_key(event.key.keysym.sym, event.key.keysym.mod);
             if (event.key.repeat) {
+                if (control != 0 && event.type == SDL_KEYDOWN) {
+                    platform::route_key_repeat(control);
+                }
                 return;
             }
-            const auto control = map_control_key(event.key.keysym.sym);
             if (control != 0) {
                 emit_physical_key(static_cast<int32_t>(control), event.type == SDL_KEYDOWN);
             }

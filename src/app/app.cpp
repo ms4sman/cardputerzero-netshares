@@ -23,6 +23,7 @@
 #include <string>
 
 #if USE_DESKTOP
+#include "desktop_key_script.h"
 #include "desktop_simulator_frame.h"
 #endif
 
@@ -108,129 +109,123 @@ void persist_dark_mode_observer(lv_observer_t* observer, lv_subject_t* subject) 
     }
 }
 
-class ShortcutController {
+// Receives every key from the input router. Handles the app-wide keys
+// (screenshot, help, hold-Esc-to-exit) and passes the rest to the current
+// screen.
+class KeyDispatcher {
 public:
-    ShortcutController(viewmodel::BaseViewModel& view_model, AssetManager& assets)
-        : view_model_(view_model),
-          toast_(std::make_unique<view::widgets::Toast>(lv_layer_top(), view_model, assets)),
-          help_popup_(std::make_unique<view::widgets::HelpPopup>(lv_layer_top(), view_model, assets)) {
-        toast_->build();
-        help_popup_->build();
-        platform::set_global_key_listener(global_key_listener, this);
+    KeyDispatcher(viewmodel::BaseViewModel& view_model,
+                  ScreenManager& screens,
+                  view::widgets::Toast& toast,
+                  view::widgets::HelpPopup& help)
+        : view_model_(view_model), screens_(screens), toast_(toast), help_(help) {
+        platform::set_key_listener(key_listener, this);
         platform::set_key_release_listener(key_release_listener, this);
     }
 
-    ~ShortcutController() {
+    ~KeyDispatcher() {
         platform::clear_key_release_listener(key_release_listener, this);
-        platform::clear_global_key_listener(global_key_listener, this);
+        platform::clear_key_listener(key_listener, this);
     }
 
+    KeyDispatcher(const KeyDispatcher&) = delete;
+    KeyDispatcher& operator=(const KeyDispatcher&) = delete;
+
 private:
-    bool handle_key(uint32_t key, bool long_pressed) {
+    using Phase = platform::KeyPhase;
+
+    bool handle_key(uint32_t key, Phase phase) {
         if (key == platform::kKeyPrintScreen) {
-            if (!long_pressed) {
-                const auto result = platform::screenshot::capture_active_screen();
-                if (result.success) {
-                    LOG_INFO("screenshot saved: {}", result.path);
-                    toast_->show_highlighted("Saved to ",
-                                             result.path,
-                                             "",
-                                             view::widgets::ToastTone::Success,
-                                             5200,
-                                             true);
-                }
-                else {
-                    LOG_WARN("screenshot failed: {}", result.error);
-                    toast_->show("Screenshot failed: " + result.error,
-                                 view::widgets::ToastTone::Error,
-                                 3200);
-                }
+            if (phase == Phase::Press) {
+                take_screenshot();
             }
             return true;
         }
+
+        auto* screen = screens_.current_screen();
 
         if (key == platform::kKeyHelp) {
-            if (!long_pressed) {
-                toast_->hide();
-                if (help_popup_->visible()) {
-                    help_popup_->hide();
-                }
-                else {
-                    help_popup_->show(view_model_.current_page());
+            if (phase == Phase::Press) {
+                toast_.hide();
+                if (help_.visible()) {
+                    help_.hide();
+                } else if (screen) {
+                    help_.show(screen->help());
                 }
             }
             return true;
         }
 
-        if (help_popup_->visible()) {
-            if (key == LV_KEY_ESC && !long_pressed) {
-                help_popup_->hide();
+        if (help_.visible()) {
+            if (key == LV_KEY_ESC && phase == Phase::Press) {
+                help_.hide();
             }
             return true;
         }
 
-        const bool is_escape = key == LV_KEY_ESC;
-        const bool is_home_exit_key =
-            key == '4' &&
-            ((!long_pressed && view_model_.current_page() == model::AppPage::Apple) ||
-             (long_pressed && exit_key_pressed_ == key));
-        if (!is_escape && !is_home_exit_key) {
-            return false;
+        if (key == LV_KEY_ESC) {
+            return handle_escape(screen, phase);
         }
 
-        if (long_pressed) {
-            if (exit_key_pressed_ == key && exit_armed_) {
-                toast_->hide();
-                view_model_.request_quit();
+        return screen && screen->dispatch_key(key, phase);
+    }
+
+    // Short Esc goes back (the screen decides what that means). On the home
+    // screen, where there is nothing to go back to, holding Esc exits.
+    bool handle_escape(screen::BaseScreen* screen, Phase phase) {
+        if (phase == Phase::Press) {
+            exit_armed_ = false;
+            if (screen && screen->dispatch_key(LV_KEY_ESC, phase)) {
+                return true;
             }
+            if (screen && screen->is_home()) {
+                exit_armed_ = true;
+                toast_.show_persistent_highlighted("Hold ", "Esc", " to exit", view::widgets::ToastTone::Warning);
+            }
+            return true;
         }
-        else {
-            exit_key_pressed_ = key;
-            exit_armed_ = view_model_.current_page() == model::AppPage::Apple;
-            if (exit_armed_) {
-                toast_->show_persistent_highlighted("Hold ",
-                                                    "ESC",
-                                                    " to exit",
-                                                    view::widgets::ToastTone::Warning);
-            }
+        if (phase == Phase::LongPress && exit_armed_) {
+            exit_armed_ = false;
+            toast_.hide();
+            view_model_.request_quit();
         }
         return true;
     }
 
     void handle_release(uint32_t key) {
-        if (key != exit_key_pressed_) {
-            return;
+        if (key == LV_KEY_ESC && exit_armed_) {
+            exit_armed_ = false;
+            toast_.hide();
         }
-
-        if (exit_armed_) {
-            toast_->hide();
-        } else if (key == LV_KEY_ESC &&
-                   view_model_.current_page() == model::AppPage::Butter) {
-            view_model_.show_apple_page();
-        }
-        exit_key_pressed_ = 0;
-        exit_armed_ = false;
     }
 
-    static bool global_key_listener(uint32_t key,
-                                    const char*,
-                                    bool long_pressed,
-                                    void* user_data) {
-        auto* controller = static_cast<ShortcutController*>(user_data);
-        return controller && controller->handle_key(key, long_pressed);
+    void take_screenshot() {
+        const auto result = platform::screenshot::capture_active_screen();
+        if (result.success) {
+            LOG_INFO("screenshot saved: {}", result.path);
+            toast_.show_highlighted("Saved to ", result.path, "", view::widgets::ToastTone::Success, 5200, true);
+        } else {
+            LOG_WARN("screenshot failed: {}", result.error);
+            toast_.show("Screenshot failed: " + result.error, view::widgets::ToastTone::Error, 3200);
+        }
     }
 
-    static void key_release_listener(uint32_t key, const char*, void* user_data) {
-        auto* controller = static_cast<ShortcutController*>(user_data);
-        if (controller) {
-            controller->handle_release(key);
+    static bool key_listener(uint32_t key, platform::KeyPhase phase, void* user_data) {
+        auto* dispatcher = static_cast<KeyDispatcher*>(user_data);
+        return dispatcher && dispatcher->handle_key(key, phase);
+    }
+
+    static void key_release_listener(uint32_t key, void* user_data) {
+        auto* dispatcher = static_cast<KeyDispatcher*>(user_data);
+        if (dispatcher) {
+            dispatcher->handle_release(key);
         }
     }
 
     viewmodel::BaseViewModel& view_model_;
-    std::unique_ptr<view::widgets::Toast> toast_;
-    std::unique_ptr<view::widgets::HelpPopup> help_popup_;
-    uint32_t exit_key_pressed_{0};
+    ScreenManager& screens_;
+    view::widgets::Toast& toast_;
+    view::widgets::HelpPopup& help_;
     bool exit_armed_{false};
 };
 
@@ -320,9 +315,18 @@ int Application::run() {
     simulator_frame.bind_dark_mode(view_model.dark_mode_subject());
 #endif
 
-    ScreenManager screen_manager(view_model, assets);
+    // Overlays live on the top layer so they survive screen changes.
+    view::widgets::Toast toast(lv_layer_top(), view_model, assets);
+    toast.build();
+    view::widgets::HelpPopup help(lv_layer_top(), view_model, assets);
+    help.build();
+
+    ScreenManager screen_manager(screen::ScreenContext{view_model, assets, toast});
     screen_manager.start();
-    ShortcutController shortcuts(view_model, assets);
+    KeyDispatcher key_dispatcher(view_model, screen_manager, toast, help);
+#if USE_DESKTOP
+    DesktopKeyScript key_script(simulator_frame, view_model);  // no-op unless NETSHARES_TEST_KEYS is set
+#endif
 
     DarkModePersistence dark_mode_persistence{user_config_path, view_model.is_dark_mode()};
     auto* dark_mode_observer = lv_subject_add_observer(view_model.dark_mode_subject(),

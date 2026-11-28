@@ -1,15 +1,16 @@
 /*
- * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
- *
  * SPDX-License-Identifier: MIT
+ *
+ * fn+H help overlay. Each screen supplies its own key list.
  */
 
 #pragma once
 
-#include "base_model.h"
 #include "base_widget.h"
 
 #include <array>
+#include <string>
+#include <vector>
 
 namespace app {
 class AssetManager;
@@ -21,14 +22,26 @@ class BaseViewModel;
 
 namespace view::widgets {
 
+struct HelpRow {
+    std::string key;
+    std::string action;
+};
+
+struct HelpContent {
+    std::string title;
+    std::vector<HelpRow> rows;  // at most HelpPopup::kMaxRows are shown
+};
+
 class HelpPopup : public BaseWidgets {
 public:
+    static constexpr std::size_t kMaxRows = 7;
+
     HelpPopup(lv_obj_t* parent,
               viewmodel::BaseViewModel& view_model,
               app::AssetManager& assets);
 
     void build() override;
-    void show(model::AppPage page);
+    void show(const HelpContent& content);
     void hide();
     bool visible() const;
 
@@ -39,18 +52,14 @@ private:
         lv_obj_t* action{nullptr};
     };
 
-    void update_rows(model::AppPage page);
     void apply_theme();
-    static void backdrop_clicked_cb(lv_event_t* event);
-    static void theme_observer_cb(lv_observer_t* observer, lv_subject_t* subject);
 
     viewmodel::BaseViewModel& view_model_;
     app::AssetManager& assets_;
     lv_obj_t* panel_{nullptr};
     lv_obj_t* title_{nullptr};
-    lv_obj_t* page_badge_{nullptr};
     lv_obj_t* footer_{nullptr};
-    std::array<RowWidgets, 5> rows_{};
+    std::array<RowWidgets, kMaxRows> rows_{};
 };
 
 } // namespace view::widgets

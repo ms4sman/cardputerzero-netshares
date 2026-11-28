@@ -38,8 +38,14 @@ public:
     std::filesystem::path resolve_font(const std::filesystem::path& file_name) const;
 
     lv_font_t* load_font(const std::filesystem::path& file_name, uint32_t size);
+    // DejaVu Sans, as recommended by the CardputerZero development guidelines.
+    // Falls back to LVGL's built-in Montserrat if the system font is missing.
     lv_font_t* load_standard_font(uint32_t size,
-                                  StandardFontWeight weight = StandardFontWeight::Bold);
+                                  StandardFontWeight weight = StandardFontWeight::Regular);
+    // DejaVu Sans Mono, for sizes and other aligned numbers.
+    lv_font_t* load_mono_font(uint32_t size);
+    // Phosphor Fill icon font (assets/fonts).
+    lv_font_t* load_icon_font(uint32_t size);
 
 private:
     struct LoadedFont;

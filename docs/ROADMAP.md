@@ -81,6 +81,9 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
 ## Phases
 
 1. **Foundation:** strip the Template demo screens; theme, fonts and bottom key bar matching the guidelines; app shell with screen routing and help.
+   *Done in the simulator, pending a device check:* full keyboard input (Shift, sym-layer symbols, repeat),
+   key bar, list, confirm dialog, per-screen help, server list and add/edit form (servers kept in memory
+   until phase 3).
 2. **SMB core:** build libsmb2 (desktop and cross); `RemoteFs` and the SMB backend; worker thread; a test command-line tool against a local Samba server.
 3. **Servers:** server list and edit form, config storage (`0600`), connect and error messages.
 4. **Browse:** share list, folder navigation, sort, file info.

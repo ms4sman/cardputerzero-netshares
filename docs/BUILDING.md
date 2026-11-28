@@ -35,7 +35,22 @@ cmake --build --preset linux-x86-64-dbg
 ./build/linux-x86-64/Debug/netshares
 ```
 
-On the desktop, keys `4` to `8`, `Esc`, arrows and `H` (help) behave as on the device.
+On the desktop, your PC keyboard stands in for the CardputerZero's: arrows, `Enter`, `Esc`, `Tab`,
+`Backspace` and typing work as on the device. `F1` is help (fn+H on the device) and `F12` takes a
+screenshot (fn+J).
+
+### Scripted UI runs
+
+Desktop builds can play a key sequence and save screenshots of exactly what is on screen,
+for checking UI flows and making store screenshots:
+
+```shell
+NETSHARES_TEST_SHOTS=/tmp/shots \
+NETSHARES_TEST_KEYS="SHOT:empty 5 WAIT WAIT TEXT:tower TAB TEXT:media SHOT:form ENTER WAIT SHOT:list QUIT" \
+  ./build/linux-x86-64/Debug/netshares
+```
+
+The token list is documented in `src/app/desktop_key_script.h`.
 
 **No window in WSL?** If WSL runs systemd (Debian does by default), it can hide WSLg's display
 sockets: the app starts, but nothing appears. Point it at WSLg's own socket folder:

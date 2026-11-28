@@ -30,12 +30,11 @@
 namespace app {
 namespace {
 
-#if !USE_DESKTOP
-constexpr const char* kNotoSansCjkRegular =
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc";
-constexpr const char* kNotoSansCjkBold =
-    "/usr/share/fonts/opentype/noto/NotoSansCJK-Medium.ttc";
-#endif
+// Installed on the CardputerZero image and on Debian desktops (fonts-dejavu-core).
+constexpr const char* kDejaVuSans     = "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf";
+constexpr const char* kDejaVuSansBold = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf";
+constexpr const char* kDejaVuSansMono = "/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf";
+constexpr const char* kIconFont       = "Phosphor-Fill.ttf";
 
 bool path_exists(const std::filesystem::path& path) {
     std::error_code ec;
@@ -48,7 +47,6 @@ std::filesystem::path weakly_canonical_path(const std::filesystem::path& path) {
     return ec ? path.lexically_normal() : canonical;
 }
 
-#if !USE_DESKTOP
 const lv_font_t* fallback_font(uint32_t size) {
     if (size <= 10) {
         return &lv_font_montserrat_10;
@@ -73,7 +71,6 @@ const lv_font_t* fallback_font(uint32_t size) {
     }
     return &lv_font_montserrat_28;
 }
-#endif
 
 } // namespace
 
@@ -168,20 +165,27 @@ lv_font_t* AssetManager::load_font(const std::filesystem::path& file_name, uint3
 }
 
 lv_font_t* AssetManager::load_standard_font(uint32_t size, StandardFontWeight weight) {
-#if USE_DESKTOP
-    LV_UNUSED(size);
-    LV_UNUSED(weight);
-    return nullptr;
-#else
-    const char* path = weight == StandardFontWeight::Regular
-                           ? kNotoSansCjkRegular
-                           : kNotoSansCjkBold;
-    auto* font = load_font(path, size);
+    auto* font = load_font(weight == StandardFontWeight::Regular ? kDejaVuSans : kDejaVuSansBold, size);
     if (font) {
         font->fallback = fallback_font(size);
+        return font;
     }
-    return font;
-#endif
+    // Callers accept the built-in font as a fallback.
+    return const_cast<lv_font_t*>(fallback_font(size));
+}
+
+lv_font_t* AssetManager::load_mono_font(uint32_t size) {
+    auto* font = load_font(kDejaVuSansMono, size);
+    if (font) {
+        font->fallback = fallback_font(size);
+        return font;
+    }
+    return load_standard_font(size);
+}
+
+lv_font_t* AssetManager::load_icon_font(uint32_t size) {
+    auto* font = load_font(kIconFont, size);
+    return font ? font : const_cast<lv_font_t*>(fallback_font(size));
 }
 
 void AssetManager::add_root_if_valid(std::filesystem::path path) {

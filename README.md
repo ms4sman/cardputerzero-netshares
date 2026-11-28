@@ -45,8 +45,8 @@ SMB comes first. The app is built so other protocols can be added alongside it l
 | `Enter` / `OK` | Open |
 | `Esc` | Back (hold to quit to HOME) |
 | `4` to `8` | Actions shown on the bottom bar |
-| `Tab` | Action menu |
-| `Fn`+`H` | Help |
+| `Tab` | Next field in forms (action menu in the file browser, planned) |
+| `Fn`+`H` | Help for the current screen |
 
 The final key layout is described in [docs/ROADMAP.md](docs/ROADMAP.md#ui-and-keys).
 

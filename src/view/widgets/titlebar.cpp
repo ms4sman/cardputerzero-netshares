@@ -96,44 +96,38 @@ void TitleBar::build() {
     lv_obj_align(core_obj_, LV_ALIGN_TOP_MID, 0, 0);
     lv_obj_clear_flag(core_obj_, LV_OBJ_FLAG_SCROLLABLE);
     reactive::bind_theme(core_obj_, view_model_.dark_mode_subject(), reactive::ThemeRole::Bar);
+    lv_obj_set_style_border_side(core_obj_, LV_BORDER_SIDE_NONE, 0);
 
     auto* title = lv_label_create(core_obj_);
     lv_label_bind_text(title, view_model_.title_subject(), nullptr);
     lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(title, 142);
-    const lv_font_t* title_font = assets_.load_standard_font(14);
-    lv_obj_set_style_text_font(title, title_font ? title_font : &lv_font_montserrat_14, 0);
+    lv_obj_set_width(title, 164);
+    lv_obj_set_style_text_font(title, assets_.load_standard_font(13, app::StandardFontWeight::Bold), 0);
     lv_obj_align(title, LV_ALIGN_LEFT_MID, 8, 0);
     reactive::bind_theme(title, view_model_.dark_mode_subject(), reactive::ThemeRole::Text);
 
     auto* status = lv_obj_create(core_obj_);
     lv_obj_remove_style_all(status);
-    lv_obj_set_size(status, 160, LV_PCT(100));
-    lv_obj_align(status, LV_ALIGN_RIGHT_MID, -5, 0);
+    lv_obj_set_size(status, 144, LV_PCT(100));
+    lv_obj_align(status, LV_ALIGN_RIGHT_MID, -4, 0);
     lv_obj_set_flex_flow(status, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(status, LV_FLEX_ALIGN_END, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
-    lv_obj_set_style_pad_column(status, 3, 0);
+    lv_obj_set_style_pad_column(status, 2, 0);
     lv_obj_clear_flag(status, LV_OBJ_FLAG_SCROLLABLE);
 
-    const lv_font_t* icon_font = assets_.load_font("Phosphor-Fill.ttf", 16);
-    if (!icon_font) {
-        icon_font = &lv_font_montserrat_14;
-    }
-    const lv_font_t* status_font =
-        assets_.load_standard_font(14, app::StandardFontWeight::Regular);
-    if (!status_font) {
-        status_font = &lv_font_montserrat_14;
-    }
+    const lv_font_t* icon_font = assets_.load_icon_font(14);
+    const lv_font_t* status_font = assets_.load_standard_font(12);
     wifi_label_ = lv_label_create(status);
-    configure_label(wifi_label_, view_model_.dark_mode_subject(), icon_font, 18);
+    configure_label(wifi_label_, view_model_.dark_mode_subject(), icon_font, 16);
     ethernet_label_ = lv_label_create(status);
-    configure_label(ethernet_label_, view_model_.dark_mode_subject(), icon_font, 18);
+    configure_label(ethernet_label_, view_model_.dark_mode_subject(), icon_font, 16);
     battery_icon_label_ = lv_label_create(status);
-    configure_label(battery_icon_label_, view_model_.dark_mode_subject(), icon_font, 18);
+    configure_label(battery_icon_label_, view_model_.dark_mode_subject(), icon_font, 16);
     battery_percent_label_ = lv_label_create(status);
     configure_label(battery_percent_label_, view_model_.dark_mode_subject(), status_font, 40);
+    lv_label_set_long_mode(battery_percent_label_, LV_LABEL_LONG_CLIP);
     time_label_ = lv_label_create(status);
-    configure_label(time_label_, view_model_.dark_mode_subject(), status_font, 42);
+    configure_label(time_label_, view_model_.dark_mode_subject(), status_font, 36);
 
     refresh_time();
     refresh_device_status();

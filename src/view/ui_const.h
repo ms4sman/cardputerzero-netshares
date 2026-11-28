@@ -1,10 +1,8 @@
 /*
- * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
- *
  * SPDX-License-Identifier: MIT
+ *
+ * Icon code points and colour tokens.
  */
-
-
 
 #pragma once
 
@@ -12,60 +10,82 @@
 
 namespace view {
 
-// some font constants
-constexpr const char* ICON_SIGN_OUT           = "\uE42A";
-constexpr const char* ICON_TEXT_BOLD          = "\uE5BE";
-constexpr const char* ICON_MOON               = "\uE330";
-constexpr const char* ICON_SUN                = "\uE474";
-constexpr const char* ICON_SQUARE_ARROW_LEFT  = "\uE074";
-constexpr const char* ICON_SQUARE_ARROW_RIGHT = "\uE076";
-constexpr const char* ICON_MINUS              = "\uE32A";
-constexpr const char* ICON_PLUS               = "\uE3D4";
-constexpr const char* ICON_INFO               = "\uE2CE";
-constexpr const char* ICON_WIFI_NONE          = "\uE4F0";
-constexpr const char* ICON_WIFI_LOW           = "\uE4EC";
-constexpr const char* ICON_WIFI_MEDIUM        = "\uE4EE";
-constexpr const char* ICON_WIFI_HIGH          = "\uE4EA";
-constexpr const char* ICON_ETHERNET           = "\uEDDE";
-constexpr const char* ICON_BAT_FULL           = "\uE7C4";
-constexpr const char* ICON_BAT_HIGH           = "\uE7C2";
-constexpr const char* ICON_BAT_MEDIUM         = "\uE7C0";
-constexpr const char* ICON_BAT_LOW            = "\uE7BE";
-constexpr const char* ICON_BAT_EMPTY          = "\uE7C6";
-constexpr const char* ICON_BAT_CHARGING       = "\uE0BC";
+// Phosphor Fill 2.1 code points (assets/fonts/Phosphor-Fill.ttf), from the
+// official @phosphor-icons/web 2.1.1 mapping.
+constexpr const char* ICON_SERVER          = "";  // hard-drives
+constexpr const char* ICON_CONNECT         = "";  // plugs-connected
+constexpr const char* ICON_PLUS            = "";
+constexpr const char* ICON_EDIT            = "";  // pencil-simple
+constexpr const char* ICON_TRASH           = "";
+constexpr const char* ICON_DOWNLOAD        = "";  // download-simple
+constexpr const char* ICON_UPLOAD          = "";  // upload-simple
+constexpr const char* ICON_FOLDER          = "";
+constexpr const char* ICON_FOLDER_PLUS     = "";
+constexpr const char* ICON_FILE            = "";
+constexpr const char* ICON_SHARE           = "";  // share-network
+constexpr const char* ICON_UP_LEVEL        = "";  // arrow-u-up-left
+constexpr const char* ICON_SETTINGS        = "";  // gear-six
+constexpr const char* ICON_INFO            = "";
+constexpr const char* ICON_WARNING         = "";  // warning-circle
+constexpr const char* ICON_CHECK           = "";  // check-circle
+constexpr const char* ICON_LOCK           = "";  // lock-simple
+constexpr const char* ICON_USER            = "";
+constexpr const char* ICON_GLOBE           = "";
+constexpr const char* ICON_REFRESH         = "";  // arrows-clockwise
+constexpr const char* ICON_CHECKBOX_ON     = "";  // check-square
+constexpr const char* ICON_CHECKBOX_OFF    = "";  // square
+
+// Title bar status icons (used by TitleBar).
+constexpr const char* ICON_WIFI_NONE       = "";
+constexpr const char* ICON_WIFI_LOW        = "";
+constexpr const char* ICON_WIFI_MEDIUM     = "";
+constexpr const char* ICON_WIFI_HIGH       = "";
+constexpr const char* ICON_ETHERNET        = "";
+constexpr const char* ICON_BAT_FULL        = "";
+constexpr const char* ICON_BAT_HIGH        = "";
+constexpr const char* ICON_BAT_MEDIUM      = "";
+constexpr const char* ICON_BAT_LOW         = "";
+constexpr const char* ICON_BAT_EMPTY       = "";
+constexpr const char* ICON_BAT_CHARGING    = "";
 
 namespace color {
 
-// Naive UI common color tokens, flattened to solid RGB values for LVGL.
-namespace light {
-constexpr uint32_t kPrimary      = 0x18a058;
-constexpr uint32_t kInfo         = 0x2080f0;
-constexpr uint32_t kSuccess      = 0x18a058;
-constexpr uint32_t kWarning      = 0xf0a020;
-constexpr uint32_t kError        = 0xd03050;
-constexpr uint32_t kBody         = 0xffffff;
-constexpr uint32_t kCard         = 0xffffff;
-constexpr uint32_t kAction       = 0xfafafc;
-constexpr uint32_t kButton       = 0xf5f5f5;
-constexpr uint32_t kBorder       = 0xe0e0e6;
-constexpr uint32_t kTextPrimary  = 0x1f2225;
-constexpr uint32_t kTextDisabled = 0xc2c2c2;
-} // namespace light
-
+// Dark theme: follows the official CardputerZero Files app.
 namespace dark {
-constexpr uint32_t kPrimary      = 0x63e2b7;
-constexpr uint32_t kInfo         = 0x70c0e8;
-constexpr uint32_t kSuccess      = 0x63e2b7;
-constexpr uint32_t kWarning      = 0xf2c97d;
-constexpr uint32_t kError        = 0xe88080;
-constexpr uint32_t kBody         = 0x101014;
-constexpr uint32_t kCard         = 0x18181c;
-constexpr uint32_t kAction       = 0x0f0f0f;
-constexpr uint32_t kButton       = 0x141414;
-constexpr uint32_t kBorder       = 0x3d3d3d;
-constexpr uint32_t kTextPrimary  = 0xe6e6e6;
-constexpr uint32_t kTextDisabled = 0x616161;
+constexpr uint32_t kBackground   = 0x000000;
+constexpr uint32_t kSurface      = 0x000000;
+constexpr uint32_t kBar          = 0x313131;
+constexpr uint32_t kButton       = 0x474747;
+constexpr uint32_t kBorder       = 0x595959;
+constexpr uint32_t kSelection    = 0x313131;
+constexpr uint32_t kText         = 0xFFFFFF;
+constexpr uint32_t kTextMuted    = 0x9A9A9A;
+constexpr uint32_t kPrimary      = 0xFED40D;  // Files "Enter: OK" yellow
+constexpr uint32_t kOnPrimary    = 0x2B2300;
+constexpr uint32_t kInfo         = 0x70C0E8;
+constexpr uint32_t kSuccess      = 0x63E2B7;
+constexpr uint32_t kWarning      = 0xF2C97D;
+constexpr uint32_t kError        = 0xFF7A70;
+constexpr uint32_t kDanger       = 0xC33630;  // Files "Enter: Delete" red
 } // namespace dark
+
+namespace light {
+constexpr uint32_t kBackground   = 0xFFFFFF;
+constexpr uint32_t kSurface      = 0xFFFFFF;
+constexpr uint32_t kBar          = 0xE6E6E6;
+constexpr uint32_t kButton       = 0xF0F0F0;
+constexpr uint32_t kBorder       = 0xC8C8C8;
+constexpr uint32_t kSelection    = 0xE6E6E6;
+constexpr uint32_t kText         = 0x1F2225;
+constexpr uint32_t kTextMuted    = 0x6B6B6B;
+constexpr uint32_t kPrimary      = 0x9A7B00;
+constexpr uint32_t kOnPrimary    = 0xFFFFFF;
+constexpr uint32_t kInfo         = 0x2080F0;
+constexpr uint32_t kSuccess      = 0x18A058;
+constexpr uint32_t kWarning      = 0xB07000;
+constexpr uint32_t kError        = 0xD03050;
+constexpr uint32_t kDanger       = 0xC33630;
+} // namespace light
 
 } // namespace color
 

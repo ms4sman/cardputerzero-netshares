@@ -198,7 +198,7 @@ uint32_t fn_key_for(char key) {
         case 'k':
             return LV_KEY_HOME;
         case 'l':
-            return LV_KEY_PREV;
+            return platform::kKeyPageUp;
         case 'z':
             return LV_KEY_LEFT;
         case 'x':
@@ -210,7 +210,7 @@ uint32_t fn_key_for(char key) {
         case 'n':
             return LV_KEY_END;
         case 'm':
-            return LV_KEY_NEXT;
+            return platform::kKeyPageDown;
         default:
             return 0;
     }

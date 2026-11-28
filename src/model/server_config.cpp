@@ -1,0 +1,74 @@
+/*
+ * SPDX-License-Identifier: MIT
+ */
+
+#include "server_config.h"
+
+#include <cctype>
+
+namespace model {
+namespace {
+
+std::string trimmed(const std::string& text) {
+    const auto first = text.find_first_not_of(" \t");
+    if (first == std::string::npos) {
+        return {};
+    }
+    const auto last = text.find_last_not_of(" \t");
+    return text.substr(first, last - first + 1);
+}
+
+} // namespace
+
+bool split_host_port(const std::string& text, std::string& host, uint16_t& port) {
+    const std::string value = trimmed(text);
+    port = 445;
+
+    const auto colon = value.rfind(':');
+    // A second colon means an IPv6 literal without a port; leave it whole.
+    if (colon == std::string::npos || value.find(':') != colon) {
+        host = value;
+        return true;
+    }
+
+    host = value.substr(0, colon);
+    const std::string port_text = value.substr(colon + 1);
+    if (port_text.empty() || port_text.size() > 5) {
+        return false;
+    }
+    unsigned long number = 0;
+    for (const char c : port_text) {
+        if (!std::isdigit(static_cast<unsigned char>(c))) {
+            return false;
+        }
+        number = number * 10 + static_cast<unsigned long>(c - '0');
+    }
+    if (number < 1 || number > 65535) {
+        return false;
+    }
+    port = static_cast<uint16_t>(number);
+    return true;
+}
+
+std::string validate(const ServerConfig& config) {
+    std::string host;
+    uint16_t port = 0;
+    if (!split_host_port(config.host, host, port)) {
+        return "Port must be a number from 1 to 65535";
+    }
+    if (host.empty()) {
+        return "Enter the server's name or IP address";
+    }
+    if (host.find_first_of(" \t/\\") != std::string::npos) {
+        return "Host can't contain spaces or slashes";
+    }
+    if (config.share.find_first_of("/\\") != std::string::npos) {
+        return "Share is just the share name, without slashes";
+    }
+    if (!config.guest && trimmed(config.username).empty()) {
+        return "Enter a username, or turn on guest access";
+    }
+    return {};
+}
+
+} // namespace model

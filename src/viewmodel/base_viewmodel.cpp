@@ -1,62 +1,30 @@
 /*
- * SPDX-FileCopyrightText: 2026 M5Stack Technology CO LTD
- *
  * SPDX-License-Identifier: MIT
  */
 
 #include "base_viewmodel.h"
 
+#include <utility>
+
 namespace viewmodel {
-namespace {
-
-int page_to_int(model::AppPage page) {
-    return static_cast<int>(page);
-}
-
-} // namespace
 
 BaseViewModel::BaseViewModel()
-    : title_subject_(model_.app_title()),
-      greeting_subject_(model_.greeting()),
+    : title_subject_("NetShares"),
       dark_mode_subject_(model_.dark_mode()),
-      current_page_subject_(page_to_int(model_.current_page())),
-      counter_subject_(0),
-      bold_text_subject_(false),
-      info_visible_subject_(false),
+      current_page_subject_(static_cast<int32_t>(model_.current_page())),
+      servers_revision_subject_(0),
       quit_requested_subject_(false) {}
 
 BaseViewModel::~BaseViewModel() = default;
 
-lv_subject_t* BaseViewModel::title_subject() {
-    return title_subject_.native();
-}
+lv_subject_t* BaseViewModel::title_subject() { return title_subject_.native(); }
+lv_subject_t* BaseViewModel::dark_mode_subject() { return dark_mode_subject_.native(); }
+lv_subject_t* BaseViewModel::current_page_subject() { return current_page_subject_.native(); }
+lv_subject_t* BaseViewModel::servers_revision_subject() { return servers_revision_subject_.native(); }
+lv_subject_t* BaseViewModel::quit_requested_subject() { return quit_requested_subject_.native(); }
 
-lv_subject_t* BaseViewModel::greeting_subject() {
-    return greeting_subject_.native();
-}
-
-lv_subject_t* BaseViewModel::dark_mode_subject() {
-    return dark_mode_subject_.native();
-}
-
-lv_subject_t* BaseViewModel::current_page_subject() {
-    return current_page_subject_.native();
-}
-
-lv_subject_t* BaseViewModel::counter_subject() {
-    return counter_subject_.native();
-}
-
-lv_subject_t* BaseViewModel::bold_text_subject() {
-    return bold_text_subject_.native();
-}
-
-lv_subject_t* BaseViewModel::info_visible_subject() {
-    return info_visible_subject_.native();
-}
-
-lv_subject_t* BaseViewModel::quit_requested_subject() {
-    return quit_requested_subject_.native();
+void BaseViewModel::set_title(const char* title) {
+    title_subject_.set(title);
 }
 
 bool BaseViewModel::is_dark_mode() const {
@@ -65,59 +33,95 @@ bool BaseViewModel::is_dark_mode() const {
 
 void BaseViewModel::set_dark_mode(bool enabled) {
     model_.set_dark_mode(enabled);
-    publish_all();
-}
-
-void BaseViewModel::toggle_dark_mode() {
-    model_.toggle_dark_mode();
-    publish_all();
+    dark_mode_subject_.set(enabled);
 }
 
 model::AppPage BaseViewModel::current_page() const {
     return model_.current_page();
 }
 
-void BaseViewModel::show_apple_page() {
-    model_.set_current_page(model::AppPage::Apple);
-    publish_all();
-}
-
-void BaseViewModel::show_butter_page() {
-    model_.set_current_page(model::AppPage::Butter);
-    publish_all();
-}
-
-void BaseViewModel::toggle_page() {
-    model_.toggle_page();
-    publish_all();
-}
-
-void BaseViewModel::increment_counter() {
-    counter_subject_.set(counter_subject_.value() + 1);
-}
-
-void BaseViewModel::decrement_counter() {
-    const auto next = counter_subject_.value() - 1;
-    counter_subject_.set(next < 0 ? 0 : next);
-}
-
-void BaseViewModel::toggle_bold_text() {
-    bold_text_subject_.toggle();
-}
-
-void BaseViewModel::toggle_info() {
-    info_visible_subject_.toggle();
+void BaseViewModel::show_servers() {
+    set_page(model::AppPage::Servers);
 }
 
 void BaseViewModel::request_quit() {
     quit_requested_subject_.set(true);
 }
 
-void BaseViewModel::publish_all() {
-    title_subject_.set(model_.app_title());
-    greeting_subject_.set(model_.greeting());
-    dark_mode_subject_.set(model_.dark_mode());
-    current_page_subject_.set(page_to_int(model_.current_page()));
+const std::vector<model::ServerConfig>& BaseViewModel::servers() const {
+    return model_.servers();
+}
+
+std::size_t BaseViewModel::selected_server() const {
+    return model_.selected_server();
+}
+
+void BaseViewModel::select_server(std::size_t index) {
+    model_.set_selected_server(index);
+}
+
+void BaseViewModel::begin_add_server() {
+    model_.set_editing_index(-1);
+    set_page(model::AppPage::ServerEdit);
+}
+
+void BaseViewModel::begin_edit_server(std::size_t index) {
+    if (index >= model_.servers().size()) {
+        return;
+    }
+    model_.set_editing_index(static_cast<int>(index));
+    set_page(model::AppPage::ServerEdit);
+}
+
+bool BaseViewModel::is_adding_server() const {
+    return model_.editing_index() < 0;
+}
+
+model::ServerConfig BaseViewModel::server_being_edited() const {
+    const int index = model_.editing_index();
+    if (index >= 0 && static_cast<std::size_t>(index) < model_.servers().size()) {
+        return model_.servers()[static_cast<std::size_t>(index)];
+    }
+    return {};
+}
+
+std::string BaseViewModel::save_server(const model::ServerConfig& server) {
+    auto error = model::validate(server);
+    if (!error.empty()) {
+        return error;
+    }
+
+    model::ServerConfig cleaned = server;
+    if (cleaned.guest) {
+        // Don't keep credentials the user switched off.
+        cleaned.username.clear();
+        cleaned.password.clear();
+        cleaned.domain.clear();
+    }
+
+    const int index = model_.editing_index();
+    if (index >= 0) {
+        model_.update_server(static_cast<std::size_t>(index), std::move(cleaned));
+    } else {
+        model_.add_server(std::move(cleaned));
+    }
+    bump_servers_revision();
+    show_servers();
+    return {};
+}
+
+void BaseViewModel::delete_server(std::size_t index) {
+    model_.remove_server(index);
+    bump_servers_revision();
+}
+
+void BaseViewModel::set_page(model::AppPage page) {
+    model_.set_current_page(page);
+    current_page_subject_.set(static_cast<int32_t>(page));
+}
+
+void BaseViewModel::bump_servers_revision() {
+    servers_revision_subject_.set(servers_revision_subject_.value() + 1);
 }
 
 } // namespace viewmodel

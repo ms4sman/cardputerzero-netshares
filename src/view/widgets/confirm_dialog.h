@@ -1,0 +1,52 @@
+/*
+ * SPDX-License-Identifier: MIT
+ *
+ * Modal "Esc: Cancel / Enter: OK" dialog, styled after the Files app.
+ */
+
+#pragma once
+
+#include "base_widget.h"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+
+namespace app {
+class AssetManager;
+}
+namespace viewmodel {
+class BaseViewModel;
+}
+
+namespace view::widgets {
+
+class ConfirmDialog : public BaseWidgets {
+public:
+    ConfirmDialog(lv_obj_t* parent, viewmodel::BaseViewModel& view_model, app::AssetManager& assets);
+
+    void build() override;
+
+    // destructive: red confirm button (delete); otherwise the accent colour.
+    void show(const std::string& prompt,
+              const std::string& subject,
+              const std::string& confirm_label,
+              bool destructive,
+              std::function<void()> on_confirm);
+    void hide();
+    bool visible() const;
+
+    // While visible the dialog takes every key: Enter confirms, Esc cancels.
+    bool handle_key(uint32_t key);
+
+private:
+    viewmodel::BaseViewModel& view_model_;
+    app::AssetManager& assets_;
+    lv_obj_t* prompt_{nullptr};
+    lv_obj_t* subject_{nullptr};
+    lv_obj_t* confirm_button_{nullptr};
+    lv_obj_t* confirm_label_{nullptr};
+    std::function<void()> on_confirm_;
+};
+
+} // namespace view::widgets
