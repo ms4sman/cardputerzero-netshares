@@ -6,16 +6,6 @@ without pulling the SD card or going through a phone.
 ![Server list](screenshot/servers.png) ![Browsing a share](screenshot/browse.png)
 ![Downloading a folder](screenshot/transfer.png) ![Choosing files to upload](screenshot/upload.png)
 
-## Heads up: this is vibe coded
-
-To be upfront: as of now, NetShares is almost entirely vibe coded, built with an AI coding assistant
-doing nearly all of the writing. That's not because I can't code. I built this mainly for myself because
-I needed it quickly, and I'm sharing the result in case it's useful to anyone else.
-
-So if parts of it feel a bit vibe-codey, that's because they are. I'm not hiding it or pretending otherwise.
-The main testing it gets is on my own CardputerZero against my own Unraid server, so treat it accordingly.
-Bug reports and pull requests are welcome.
-
 ## What it does
 
 - **Servers:** save SMB servers (a NAS, Unraid, TrueNAS, Synology, or a Windows or macOS computer)
@@ -65,6 +55,16 @@ From the CardputerZero Store (once published), or build it yourself: see [docs/B
 Saved servers are stored in `~/.config/netshares/servers.conf`, readable only by your user. Remembered
 passwords are kept there in plain text, protected by the file permissions; turn off "Remember password"
 on a server to be asked each time instead.
+
+## Heads up: this is vibe coded
+
+To be upfront: as of now, NetShares is almost entirely vibe coded, built with an AI coding assistant
+doing nearly all of the writing. That's not because I can't code. I built this mainly for myself because
+I needed it quickly, and I'm sharing the result in case it's useful to anyone else.
+
+So if parts of it feel a bit vibe-codey, that's because they are. I'm not hiding it or pretending otherwise.
+The main testing it gets is on my own CardputerZero against my own Unraid server, so treat it accordingly.
+Bug reports and pull requests are welcome.
 
 ## Building and contributing
 
