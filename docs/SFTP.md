@@ -1,6 +1,6 @@
 # SFTP support: design
 
-Status: agreed (see Decisions at the end); phase 1 next. Target: version 1.1 (passwords), 1.2 (key files).
+Status: phases 1 and 2 done (2026-11-28); phase 3 (host keys) next. Target: version 1.1 (passwords), 1.2 (key files).
 
 ## Goal
 

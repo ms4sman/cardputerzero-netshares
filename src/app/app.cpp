@@ -345,9 +345,9 @@ int Application::run() {
     // All network I/O runs on this worker's thread; its results are applied
     // on the UI thread by the pump timer.
 #if USE_DESKTOP
-    remote::Worker worker(maybe_throttle(remote::make_smb_fs()));  // NETSHARES_TEST_THROTTLE_KBPS
+    remote::Worker worker(maybe_throttle(remote::make_remote_fs()));  // NETSHARES_TEST_THROTTLE_KBPS
 #else
-    remote::Worker worker(remote::make_smb_fs());
+    remote::Worker worker(remote::make_remote_fs());
 #endif
     lv_timer_t* worker_pump = lv_timer_create(
         [](lv_timer_t* timer) { static_cast<remote::Worker*>(lv_timer_get_user_data(timer))->pump(); },

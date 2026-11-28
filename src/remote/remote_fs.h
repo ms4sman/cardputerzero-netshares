@@ -86,6 +86,9 @@ class RemoteFs {
 public:
     virtual ~RemoteFs() = default;
 
+    // The protocol of the current connection (name rules differ).
+    virtual Protocol protocol() const = 0;
+
     // Lists the disk shares a user can see on a server. Opens and closes its
     // own connection; doesn't affect connect()/disconnect().
     virtual bool list_shares(const ConnectParams& params, std::vector<ShareInfo>& shares, std::string& error) = 0;
@@ -130,10 +133,15 @@ std::unique_ptr<RemoteFs> make_smb_fs();
 struct SftpOptions {
     // OpenSSH cipher list in order of preference; empty for the built-in order.
     std::string ciphers;
-    // Read requests kept in flight while downloading. 1 = one at a time.
+    // Requests kept in flight while reading or writing. 1 = one at a time.
     std::size_t read_ahead = 16;
 };
 
 std::unique_ptr<RemoteFs> make_sftp_fs(const SftpOptions& options = {});
+
+// What the app uses: one RemoteFs that connects with the backend named by
+// ConnectParams::protocol and sends every later call to it.
+std::unique_ptr<RemoteFs> make_remote_fs();
+std::unique_ptr<RemoteFs> make_routing_fs(std::unique_ptr<RemoteFs> smb, std::unique_ptr<RemoteFs> sftp);
 
 } // namespace remote

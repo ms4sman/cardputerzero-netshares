@@ -7,10 +7,15 @@
  * the user's home folder when that is empty. So a server opens like an SMB
  * share, and the rest of the app doesn't care which protocol it talks to.
  *
- * Phase 1 of docs/SFTP.md: connect with a password, list, stat and download
- * (with pipelined reads). Writing, renaming and deleting come in phase 2.
+ * Reads and writes keep several requests in flight (libssh's sftp_aio API):
+ * waiting for each request's answer before sending the next costs a network
+ * round trip per chunk. See docs/SFTP.md, "Speed".
+ *
+ * Host keys: the caller passes the key it expects (ConnectParams::host_key);
+ * anything else fails. Phase 3 adds known_hosts and the trust dialog.
  */
 
+#include "error_text.h"
 #include "remote_fs.h"
 
 #include <libssh/libssh.h>
@@ -19,6 +24,7 @@
 #include <fcntl.h>
 
 #include <algorithm>
+#include <cctype>
 #include <cstring>
 #include <deque>
 #include <mutex>
@@ -30,8 +36,6 @@ namespace {
 constexpr long kConnectTimeoutSeconds = 10;
 constexpr std::size_t kDefaultChunk = 32 * 1024;  // what every SFTP server accepts
 constexpr std::size_t kMaxChunk = 256 * 1024;
-
-const char* kNotYet = "Not supported over SFTP yet";
 
 // ChaCha20 first: the CardputerZero's CPU has no AES instructions, and in
 // measurements on the device ChaCha20 used under half the CPU time of
@@ -45,39 +49,6 @@ void init_libssh_once() {
     std::call_once(once, []() { ssh_init(); });
 }
 
-bool contains(const std::string& text, const char* part) {
-    return text.find(part) != std::string::npos;
-}
-
-// libssh's connection errors as the short messages the UI shows.
-std::string connect_error_text(const std::string& detail) {
-    if (contains(detail, "refused")) {
-        return "The server refused the connection (is SSH on, and the port right?)";
-    }
-    if (contains(detail, "imeout") || contains(detail, "timed out")) {
-        return "The server didn't answer";
-    }
-    if (contains(detail, "resolve") || contains(detail, "not known")) {
-        return "Server name not found";
-    }
-    if (contains(detail, "unreachable")) {
-        return "Server not reachable";
-    }
-    return "Can't connect: " + detail;
-}
-
-std::string sftp_status_text(int status) {
-    switch (status) {
-        case SSH_FX_NO_SUCH_FILE: return "Not found";
-        case SSH_FX_PERMISSION_DENIED: return "Permission denied";
-        case SSH_FX_FILE_ALREADY_EXISTS: return "Already exists";
-        case SSH_FX_NO_CONNECTION:
-        case SSH_FX_CONNECTION_LOST: return "Connection lost";
-        case SSH_FX_OP_UNSUPPORTED: return "The server doesn't support this";
-        default: return "The server reported an error (" + std::to_string(status) + ")";
-    }
-}
-
 Entry entry_from(const char* name, const sftp_attributes_struct& attributes) {
     Entry entry;
     entry.name = name;
@@ -88,13 +59,29 @@ Entry entry_from(const char* name, const sftp_attributes_struct& attributes) {
     return entry;
 }
 
-// Reads a file in order, keeping up to `window` requests in flight so the
-// network round trip isn't paid for every chunk. Reads at another offset
-// (or after a short read) drop the queued requests and start again there.
-class SftpReader : public RemoteReader {
+// What the reader and writer need to report errors in the app's words.
+struct ErrorSource {
+    ssh_session session;
+    sftp_session sftp;
+    std::string host;
+
+    std::string text() const {
+        return describe_sftp_status(sftp_get_error(sftp), ssh_is_connected(session) != 0, host);
+    }
+};
+
+// Reads a file in order, keeping up to `window` requests in flight. A read
+// at another offset (or after a short answer) drops the queued requests and
+// starts again there. When the caller asks for less than an answer holds,
+// the rest is kept for the next read.
+class SftpReader final : public RemoteReader {
 public:
-    SftpReader(sftp_session sftp, sftp_file file, std::size_t chunk, std::size_t window, uint64_t size)
-        : sftp_(sftp), file_(file), chunk_(chunk), window_(std::max<std::size_t>(window, 1)), size_(size) {}
+    SftpReader(ErrorSource errors, sftp_file file, std::size_t chunk, std::size_t window, uint64_t size)
+        : errors_(std::move(errors)),
+          file_(file),
+          chunk_(chunk),
+          window_(std::max<std::size_t>(window, 1)),
+          size_(size) {}
 
     ~SftpReader() override {
         drain();
@@ -102,13 +89,33 @@ public:
     }
 
     int64_t read(uint8_t* buffer, std::size_t size, uint64_t offset, std::string& error) override {
+        if (size == 0) {
+            return 0;
+        }
+        // Left over from the previous answer?
+        if (!leftover_.empty()) {
+            if (offset == leftover_offset_) {
+                const std::size_t n = std::min(size, leftover_.size() - leftover_start_);
+                std::memcpy(buffer, leftover_.data() + leftover_start_, n);
+                leftover_start_ += n;
+                leftover_offset_ += n;
+                if (leftover_start_ == leftover_.size()) {
+                    leftover_.clear();
+                    leftover_start_ = 0;
+                }
+                return static_cast<int64_t>(n);
+            }
+            leftover_.clear();
+            leftover_start_ = 0;
+        }
+
         if (!pending_.empty() && pending_.front().offset != offset) {
             drain();
         }
         if (pending_.empty()) {
             next_offset_ = offset;
             if (sftp_seek64(file_, offset) < 0) {
-                error = sftp_status_text(sftp_get_error(sftp_));
+                error = errors_.text();
                 return -1;
             }
         }
@@ -121,29 +128,35 @@ public:
 
         Request request = pending_.front();
         pending_.pop_front();
-        // The caller's buffer is at least preferred_chunk(); read into a
-        // scratch buffer if it was given less.
-        uint8_t* target = buffer;
-        if (size < request.length) {
+        const bool direct = size >= request.length;
+        if (!direct) {
             scratch_.resize(request.length);
-            target = scratch_.data();
         }
-        const ssize_t n = sftp_aio_wait_read(&request.aio, target, std::max(size, request.length));
+        const ssize_t n = sftp_aio_wait_read(&request.aio, direct ? buffer : scratch_.data(),
+                                             direct ? size : scratch_.size());
         if (n < 0) {
-            error = sftp_status_text(sftp_get_error(sftp_));
+            error = errors_.text();
             drain();
             return -1;
         }
-        const std::size_t got = std::min(static_cast<std::size_t>(n), size);
-        if (target != buffer) {
-            std::memcpy(buffer, target, got);
-        }
+        const auto got = static_cast<std::size_t>(n);
         if (got < request.length) {
-            // A short read: the requests behind it start at the wrong place.
-            // The next call (at offset + got) re-requests from there.
+            // A short answer: the queued requests start at the wrong place.
+            // The next read (at offset + what was returned) asks again.
             drain();
         }
-        return static_cast<int64_t>(got);
+        if (direct) {
+            return static_cast<int64_t>(got);
+        }
+        const std::size_t now = std::min(size, got);
+        std::memcpy(buffer, scratch_.data(), now);
+        if (now < got) {
+            leftover_.assign(scratch_.begin() + static_cast<std::ptrdiff_t>(now),
+                             scratch_.begin() + static_cast<std::ptrdiff_t>(got));
+            leftover_start_ = 0;
+            leftover_offset_ = offset + now;
+        }
+        return static_cast<int64_t>(now);
     }
 
     std::size_t preferred_chunk() const override { return chunk_; }
@@ -161,7 +174,7 @@ private:
             request.offset = next_offset_;
             const ssize_t length = sftp_aio_begin_read(file_, chunk_, &request.aio);
             if (length < 0) {
-                error = sftp_status_text(sftp_get_error(sftp_));
+                error = errors_.text();
                 return false;
             }
             request.length = static_cast<std::size_t>(length);
@@ -171,18 +184,18 @@ private:
         return true;
     }
 
-    // Waits for and discards every request in flight (libssh keeps their
-    // answers in memory until they're collected).
+    // Collects and discards every answer still due (libssh keeps them in
+    // memory until they're collected).
     void drain() {
-        scratch_.resize(chunk_);
+        std::vector<uint8_t> discard(chunk_);
         for (auto& request : pending_) {
-            sftp_aio_wait_read(&request.aio, scratch_.data(), scratch_.size());
+            sftp_aio_wait_read(&request.aio, discard.data(), discard.size());
             SFTP_AIO_FREE(request.aio);
         }
         pending_.clear();
     }
 
-    sftp_session sftp_;
+    ErrorSource errors_;
     sftp_file file_;
     std::size_t chunk_;
     std::size_t window_;
@@ -190,12 +203,127 @@ private:
     uint64_t next_offset_{0};
     std::deque<Request> pending_;
     std::vector<uint8_t> scratch_;
+    std::vector<uint8_t> leftover_;
+    std::size_t leftover_start_{0};
+    uint64_t leftover_offset_{0};
 };
 
-class SftpFs : public RemoteFs {
+// Writes a file in order, keeping up to `window` requests in flight; finish()
+// waits for all of them. libssh copies the data into the request, so the
+// caller's buffer is free again as soon as write() returns.
+class SftpWriter final : public RemoteWriter {
+public:
+    SftpWriter(ErrorSource errors, sftp_file file, std::size_t chunk, std::size_t window)
+        : errors_(std::move(errors)), file_(file), chunk_(chunk), window_(std::max<std::size_t>(window, 1)) {}
+
+    ~SftpWriter() override {
+        // Abandoned without finish(): collect what's due, then close.
+        if (file_) {
+            std::string ignored;
+            wait_all(ignored);
+            sftp_close(file_);
+        }
+    }
+
+    bool write(const uint8_t* data, std::size_t size, uint64_t offset, std::string& error) override {
+        if (failed_) {
+            error = failure_;
+            return false;
+        }
+        if (offset != next_offset_) {
+            if (!wait_all(error) || sftp_seek64(file_, offset) < 0) {
+                return fail(error.empty() ? errors_.text() : error, error);
+            }
+            next_offset_ = offset;
+        }
+        std::size_t done = 0;
+        while (done < size) {
+            if (pending_.size() >= window_ && !wait_one(error)) {
+                return false;
+            }
+            sftp_aio aio = nullptr;
+            const ssize_t sent = sftp_aio_begin_write(file_, data + done, std::min(size - done, chunk_), &aio);
+            if (sent <= 0) {
+                SFTP_AIO_FREE(aio);
+                return fail(errors_.text(), error);
+            }
+            pending_.push_back({aio, static_cast<std::size_t>(sent)});
+            done += static_cast<std::size_t>(sent);
+            next_offset_ += static_cast<uint64_t>(sent);
+        }
+        return true;
+    }
+
+    bool finish(std::string& error) override {
+        const bool written = wait_all(error);
+        const int rc = sftp_close(file_);
+        file_ = nullptr;
+        if (!written) {
+            return false;
+        }
+        if (rc != SSH_NO_ERROR) {
+            error = errors_.text();
+            return false;
+        }
+        return true;
+    }
+
+    std::size_t preferred_chunk() const override { return chunk_; }
+
+private:
+    struct Request {
+        sftp_aio aio{nullptr};
+        std::size_t length{0};
+    };
+
+    bool wait_one(std::string& error) {
+        Request request = pending_.front();
+        pending_.pop_front();
+        const ssize_t n = sftp_aio_wait_write(&request.aio);
+        SFTP_AIO_FREE(request.aio);
+        if (n < 0 || static_cast<std::size_t>(n) != request.length) {
+            return fail(n < 0 ? errors_.text() : "The server stopped accepting data", error);
+        }
+        return true;
+    }
+
+    // Waits for every request; after a failure the rest are still collected.
+    bool wait_all(std::string& error) {
+        bool ok = !failed_;
+        while (!pending_.empty()) {
+            ok = wait_one(error) && ok;
+        }
+        if (failed_) {
+            error = failure_;
+        }
+        return ok;
+    }
+
+    bool fail(const std::string& message, std::string& error) {
+        if (!failed_) {
+            failed_ = true;
+            failure_ = message;
+        }
+        error = failure_;
+        return false;
+    }
+
+    ErrorSource errors_;
+    sftp_file file_;
+    std::size_t chunk_;
+    std::size_t window_;
+    uint64_t next_offset_{0};
+    std::deque<Request> pending_;
+    bool failed_{false};
+    std::string failure_;
+};
+
+class SftpFs final : public RemoteFs {
 public:
     explicit SftpFs(SftpOptions options) : options_(std::move(options)) { init_libssh_once(); }
     ~SftpFs() override { disconnect(); }
+
+    Protocol protocol() const override { return Protocol::Sftp; }
 
     bool list_shares(const ConnectParams&, std::vector<ShareInfo>&, std::string& error) override {
         error = "SFTP servers have no shares";
@@ -204,6 +332,7 @@ public:
 
     bool connect(const ConnectParams& params, std::string& error) override {
         disconnect();
+        host_ = params.host;
 
         session_ = ssh_new();
         if (!session_) {
@@ -228,7 +357,7 @@ public:
         }
 
         if (ssh_connect(session_) != SSH_OK) {
-            error = connect_error_text(ssh_get_error(session_));
+            error = describe_ssh_error(ssh_get_error(session_), host_);
             disconnect();
             return false;
         }
@@ -309,21 +438,28 @@ public:
             error = last_error();
             return nullptr;
         }
-        uint64_t size = 0;
-        if (sftp_attributes attributes = sftp_fstat(file)) {
-            size = attributes->size;
-            sftp_attributes_free(attributes);
-        } else {
+        sftp_attributes attributes = sftp_fstat(file);
+        if (!attributes) {
             error = last_error();
             sftp_close(file);
             return nullptr;
         }
-        return std::make_unique<SftpReader>(sftp_, file, chunk_, options_.read_ahead, size);
+        const uint64_t size = attributes->size;
+        sftp_attributes_free(attributes);
+        return std::make_unique<SftpReader>(error_source(), file, read_chunk_, options_.read_ahead, size);
     }
 
-    std::unique_ptr<RemoteWriter> open_write(const std::string&, std::string& error) override {
-        error = kNotYet;
-        return nullptr;
+    std::unique_ptr<RemoteWriter> open_write(const std::string& path, std::string& error) override {
+        if (!require_connection(error)) {
+            return nullptr;
+        }
+        const std::string file_path = full_path(path);
+        sftp_file file = sftp_open(sftp_, file_path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+        if (!file) {
+            error = last_error();
+            return nullptr;
+        }
+        return std::make_unique<SftpWriter>(error_source(), file, write_chunk_, options_.read_ahead);
     }
 
     bool stat(const std::string& path, Entry& entry, bool& exists, std::string& error) override {
@@ -347,23 +483,87 @@ public:
         return true;
     }
 
-    bool make_dir(const std::string&, std::string& error) override {
-        error = kNotYet;
+    bool make_dir(const std::string& path, std::string& error) override {
+        if (!require_connection(error)) {
+            return false;
+        }
+        const std::string target = full_path(path);
+        if (sftp_mkdir(sftp_, target.c_str(), 0755) == 0) {
+            return true;
+        }
+        // An existing folder is not an error (servers answer "failure" or
+        // "already exists", so look).
+        const std::string failure = last_error();
+        Entry entry;
+        bool exists = false;
+        std::string ignored;
+        if (stat(path, entry, exists, ignored) && exists && entry.is_dir) {
+            return true;
+        }
+        error = exists ? "Something with that name already exists" : failure;
         return false;
     }
-    bool rename(const std::string&, const std::string&, std::string& error) override {
-        error = kNotYet;
-        return false;
+
+    bool rename(const std::string& from, const std::string& to, std::string& error) override {
+        if (!require_connection(error)) {
+            return false;
+        }
+        // SFTP version 3 rename fails if `to` exists (OpenSSH links the new
+        // name, then unlinks the old one), which is what the interface
+        // promises. A case-only rename on a case-sensitive server is just a
+        // rename.
+        Entry entry;
+        bool exists = false;
+        std::string ignored;
+        const bool same_name_ignoring_case = to.size() == from.size() &&
+            std::equal(from.begin(), from.end(), to.begin(), [](char a, char b) {
+                return std::tolower(static_cast<unsigned char>(a)) == std::tolower(static_cast<unsigned char>(b));
+            });
+        if (!same_name_ignoring_case && stat(to, entry, exists, ignored) && exists) {
+            error = "Something with that name already exists";
+            return false;
+        }
+        if (sftp_rename(sftp_, full_path(from).c_str(), full_path(to).c_str()) != 0) {
+            error = last_error();
+            return false;
+        }
+        return true;
     }
-    bool remove_file(const std::string&, std::string& error) override {
-        error = kNotYet;
-        return false;
+
+    bool remove_file(const std::string& path, std::string& error) override {
+        if (!require_connection(error)) {
+            return false;
+        }
+        if (sftp_unlink(sftp_, full_path(path).c_str()) != 0) {
+            error = last_error();
+            return false;
+        }
+        return true;
     }
-    bool remove_dir(const std::string&, std::string& error) override {
-        error = kNotYet;
-        return false;
+
+    bool remove_dir(const std::string& path, std::string& error) override {
+        if (!require_connection(error)) {
+            return false;
+        }
+        if (sftp_rmdir(sftp_, full_path(path).c_str()) != 0) {
+            error = sftp_get_error(sftp_) == SSH_FX_FAILURE ? "Folder isn't empty" : last_error();
+            return false;
+        }
+        return true;
     }
-    uint64_t free_space(const std::string&) override { return 0; }
+
+    uint64_t free_space(const std::string& path) override {
+        if (!connected() || !sftp_extension_supported(sftp_, "statvfs@openssh.com", "2")) {
+            return 0;
+        }
+        sftp_statvfs_t info = sftp_statvfs(sftp_, full_path(path).c_str());
+        if (!info) {
+            return 0;
+        }
+        const uint64_t bytes = info->f_bavail * (info->f_frsize ? info->f_frsize : info->f_bsize);
+        sftp_statvfs_free(info);
+        return bytes;
+    }
 
 private:
     bool check_host_key(const ConnectParams& params, std::string& error) {
@@ -419,11 +619,11 @@ private:
             }
         }
         if (rc == SSH_AUTH_ERROR) {
-            error = connect_error_text(ssh_get_error(session_));
+            error = describe_ssh_error(ssh_get_error(session_), host_);
         } else if (!(methods & (SSH_AUTH_METHOD_PASSWORD | SSH_AUTH_METHOD_INTERACTIVE))) {
             error = "The server doesn't accept passwords (it needs a key)";
         } else {
-            error = "Wrong user name or password";
+            error = "Wrong username or password";
         }
         return false;
     }
@@ -459,16 +659,32 @@ private:
         const std::string start = params.share.empty() ? "." : params.share;
         char* canonical = sftp_canonicalize_path(sftp_, start.c_str());
         if (!canonical) {
-            error = params.share.empty() ? "Can't find your home folder" : "Folder not found: " + params.share;
+            error = params.share.empty() ? "Can't find your home folder on " + host_
+                                         : "Folder not found: " + params.share;
             return false;
         }
         root_ = canonical;
         ssh_string_free_char(canonical);
+        if (sftp_attributes attributes = sftp_stat(sftp_, root_.c_str())) {
+            const bool is_dir = attributes->type == SSH_FILEXFER_TYPE_DIRECTORY;
+            sftp_attributes_free(attributes);
+            if (!is_dir) {
+                error = "Not a folder: " + params.share;
+                return false;
+            }
+        } else {
+            error = "Folder not found: " + (params.share.empty() ? root_ : params.share);
+            return false;
+        }
 
-        chunk_ = kDefaultChunk;
+        read_chunk_ = kDefaultChunk;
+        write_chunk_ = kDefaultChunk;
         if (sftp_limits_t limits = sftp_limits(sftp_)) {
             if (limits->max_read_length > 0) {
-                chunk_ = static_cast<std::size_t>(std::min<uint64_t>(limits->max_read_length, kMaxChunk));
+                read_chunk_ = static_cast<std::size_t>(std::min<uint64_t>(limits->max_read_length, kMaxChunk));
+            }
+            if (limits->max_write_length > 0) {
+                write_chunk_ = static_cast<std::size_t>(std::min<uint64_t>(limits->max_write_length, kMaxChunk));
             }
             sftp_limits_free(limits);
         }
@@ -477,13 +693,15 @@ private:
 
     bool require_connection(std::string& error) const {
         if (!connected()) {
-            error = "Not connected";
+            error = sftp_ ? "The connection to " + host_ + " was lost" : "Not connected";
             return false;
         }
         return true;
     }
 
-    std::string last_error() const { return sftp_status_text(sftp_get_error(sftp_)); }
+    ErrorSource error_source() const { return {session_, sftp_, host_}; }
+
+    std::string last_error() const { return error_source().text(); }
 
     static std::string join(const std::string& dir, const std::string& name) {
         return dir == "/" ? "/" + name : dir + "/" + name;
@@ -496,8 +714,10 @@ private:
     SftpOptions options_;
     ssh_session session_{nullptr};
     sftp_session sftp_{nullptr};
+    std::string host_;
     std::string root_;
-    std::size_t chunk_{kDefaultChunk};
+    std::size_t read_chunk_{kDefaultChunk};
+    std::size_t write_chunk_{kDefaultChunk};
     ConnectParams params_;
 };
 

@@ -1,7 +1,8 @@
 # Builds NetShares and runs its tests on every push and pull request.
 #
 #   desktop: builds the desktop version and runs all tests, including the
-#            live SMB tests against a Samba server started in the job.
+#            live SMB and SFTP tests against Samba and OpenSSH servers
+#            started in the job.
 #   device:  cross-builds the arm64 .deb for the CardputerZero and keeps it as
 #            a downloadable artifact of the run.
 #
@@ -27,8 +28,8 @@ jobs:
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build git ca-certificates pkg-config procps \
-            libpng-dev libjpeg-dev libfmt-dev libsdl2-dev libfreetype-dev zlib1g-dev libsmb2-dev \
-            samba smbclient
+            libpng-dev libjpeg-dev libfmt-dev libsdl2-dev libfreetype-dev zlib1g-dev libsmb2-dev libssh-dev \
+            samba smbclient openssh-server
 
       - uses: actions/checkout@v4
 
@@ -40,9 +41,17 @@ jobs:
       - name: Start a local Samba test server
         run: bash scripts/test-samba-setup.sh
 
+      # Uses the Samba setup's test user and files. Its host key goes to the tests.
+      - name: Start a local SFTP test server
+        shell: bash
+        run: |
+          bash scripts/test-sftp-setup.sh | tee /tmp/sftp-setup.txt
+          grep '^NETSHARES_TEST_SFTP_HOST_KEY=' /tmp/sftp-setup.txt >> "$GITHUB_ENV"
+
       - name: Run tests
         env:
           NETSHARES_TEST_SMB_HOST: localhost
+          NETSHARES_TEST_SFTP_HOST: 127.0.0.1
         run: ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
 
   device:

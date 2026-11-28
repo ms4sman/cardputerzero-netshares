@@ -40,9 +40,11 @@ std::string format_date(int64_t seconds);
 std::string join_path(const std::vector<std::string>& parts);
 
 // Checks a new file or folder name. Returns an empty string if it can be
-// used, otherwise a short message. Applies SMB's (Windows') rules, which are
-// stricter than Linux's: no \ / : * ? " < > |, no trailing dot or space.
-std::string validate_name(const std::string& name);
+// used, otherwise a short message. SMB uses Windows' rules: no
+// \ / : * ? " < > |, no trailing dot or space. SFTP servers (Linux and
+// other Unix systems) only forbid "/". Both reject control characters,
+// "." and "..", and names over 255 bytes.
+std::string validate_name(const std::string& name, Protocol protocol = Protocol::Smb);
 
 // Title for a location: "media", "media/Movies/Sci-Fi". The title bar
 // trims long ones from the front so the current folder stays visible.

@@ -117,14 +117,15 @@ std::string join_path(const std::vector<std::string>& parts) {
     return path;
 }
 
-std::string validate_name(const std::string& name) {
+std::string validate_name(const std::string& name, Protocol protocol) {
     if (name.empty()) {
         return "Enter a name";
     }
     if (name == "." || name == "..") {
         return "That name isn't allowed";
     }
-    const auto bad = name.find_first_of("\\/:*?\"<>|");
+    const bool windows_rules = protocol == Protocol::Smb;
+    const auto bad = name.find_first_of(windows_rules ? "\\/:*?\"<>|" : "/");
     if (bad != std::string::npos) {
         return std::string("Names can't contain ") + name[bad];
     }
@@ -133,7 +134,7 @@ std::string validate_name(const std::string& name) {
             return "Names can't contain control characters";
         }
     }
-    if (name.back() == '.' || name.back() == ' ') {
+    if (windows_rules && (name.back() == '.' || name.back() == ' ')) {
         return "Names can't end with a dot or a space";
     }
     if (name.size() > 255) {

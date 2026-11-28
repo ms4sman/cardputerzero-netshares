@@ -234,6 +234,8 @@ class SmbFs final : public RemoteFs {
 public:
     ~SmbFs() override { disconnect(); }
 
+    Protocol protocol() const override { return Protocol::Smb; }
+
     bool list_shares(const ConnectParams& params, std::vector<ShareInfo>& shares, std::string& error) override {
         shares.clear();
         smb2_context* ctx = open_context(params, "IPC$", error);

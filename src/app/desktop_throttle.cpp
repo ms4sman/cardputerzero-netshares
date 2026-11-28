@@ -66,6 +66,7 @@ class ThrottledFs final : public remote::RemoteFs {
 public:
     ThrottledFs(std::unique_ptr<remote::RemoteFs> inner, uint64_t rate) : inner_(std::move(inner)), rate_(rate) {}
 
+    remote::Protocol protocol() const override { return inner_->protocol(); }
     bool list_shares(const remote::ConnectParams& p, std::vector<remote::ShareInfo>& s, std::string& e) override {
         return inner_->list_shares(p, s, e);
     }

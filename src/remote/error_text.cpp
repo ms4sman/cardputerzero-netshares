@@ -159,4 +159,57 @@ std::string describe_error(uint32_t nt_status, int rc, const std::string& detail
     return detail;
 }
 
+std::string describe_ssh_error(const std::string& detail, const std::string& host) {
+    if (contains(detail, "refused")) {
+        return host + " refused the connection. Is SSH turned on?";
+    }
+    if (contains(detail, "imeout") || contains(detail, "timed out")) {
+        return host + " didn't respond in time";
+    }
+    if (contains(detail, "resolve") || contains(detail, "not known") || contains(detail, "getaddrinfo")) {
+        return "Couldn't find " + host + ". Try its IP address";
+    }
+    if (contains(detail, "unreachable") || contains(detail, "No route")) {
+        return "Can't reach " + host + ". Check Wi-Fi and the address";
+    }
+    if (contains(detail, "reset") || contains(detail, "disconnected") || contains(detail, "Broken pipe") ||
+        contains(detail, "closed")) {
+        return "The connection to " + host + " was lost";
+    }
+    if (contains(detail, "no match") || contains(detail, "kex error") || contains(detail, "algorithm")) {
+        return host + " and NetShares have no encryption method in common";
+    }
+    if (detail.empty()) {
+        return "Couldn't connect to " + host;
+    }
+    return detail;
+}
+
+std::string describe_sftp_status(int status, bool connected, const std::string& host) {
+    if (!connected) {
+        return "The connection to " + host + " was lost";
+    }
+    // SSH_FX_* codes from the SFTP version 3 draft (what OpenSSH speaks).
+    switch (status) {
+        case 2:  // SSH_FX_NO_SUCH_FILE
+        case 10:  // SSH_FX_NO_SUCH_PATH
+            return "Not found (it may have been moved or deleted)";
+        case 3:  // SSH_FX_PERMISSION_DENIED
+            return "Access denied";
+        case 6:  // SSH_FX_NO_CONNECTION
+        case 7:  // SSH_FX_CONNECTION_LOST
+            return "The connection to " + host + " was lost";
+        case 8:  // SSH_FX_OP_UNSUPPORTED
+            return "The server doesn't support this";
+        case 11:  // SSH_FX_FILE_ALREADY_EXISTS
+            return "Something with that name already exists";
+        case 12:  // SSH_FX_WRITE_PROTECT
+            return "The server's disk is read-only";
+        case 4:  // SSH_FX_FAILURE: the server gives no reason (e.g. a full disk,
+                 // a folder that isn't empty, renaming onto an existing name)
+        default:
+            return "The server refused (no reason given)";
+    }
+}
+
 } // namespace remote

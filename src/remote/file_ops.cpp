@@ -77,7 +77,7 @@ DeleteResult delete_tree(RemoteFs& remote, const std::string& path, bool is_dir,
 }
 
 bool create_folder(RemoteFs& remote, const std::string& dir, const std::string& name, std::string& error) {
-    if (const auto problem = validate_name(name); !problem.empty()) {
+    if (const auto problem = validate_name(name, remote.protocol()); !problem.empty()) {
         error = problem;
         return false;
     }
@@ -96,7 +96,7 @@ bool create_folder(RemoteFs& remote, const std::string& dir, const std::string& 
 
 bool rename_item(RemoteFs& remote, const std::string& dir, const std::string& from, const std::string& to,
                  std::string& error) {
-    if (const auto problem = validate_name(to); !problem.empty()) {
+    if (const auto problem = validate_name(to, remote.protocol()); !problem.empty()) {
         error = problem;
         return false;
     }

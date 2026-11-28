@@ -14,8 +14,8 @@ wsl --install -d Debian
 sudo apt update
 sudo apt install -y build-essential cmake ninja-build git \
   libpng-dev libjpeg-dev libfmt-dev libsdl2-dev libfreetype-dev zlib1g-dev \
-  crossbuild-essential-arm64 dpkg-dev libsmb2-dev \
-  samba smbclient   # a local SMB server for testing
+  crossbuild-essential-arm64 dpkg-dev libsmb2-dev libssh-dev \
+  samba smbclient openssh-server   # local SMB and SFTP servers for testing
 cmake --version   # must be 3.31 or newer
 ```
 
@@ -70,6 +70,34 @@ To check a real server from the command line without the UI:
 ```shell
 NETSHARES_PASSWORD='...' ./build/linux-x86-64/Debug/netshares-smbcheck <host> [share] [user]
 ```
+
+### SFTP tests against a local OpenSSH server
+
+After the Samba setup above (the SFTP server uses its test user and files), start a second sshd that
+listens only on `127.0.0.1:2222` and lets only that user in, for SFTP only:
+
+```shell
+sudo scripts/test-sftp-setup.sh     # prints NETSHARES_TEST_SFTP_HOST_KEY=SHA256:...
+```
+
+Run it again after a reboot: it isn't a system service. Then:
+
+```shell
+NETSHARES_TEST_SFTP_HOST=127.0.0.1 NETSHARES_TEST_SFTP_HOST_KEY=SHA256:... \
+  ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
+```
+
+To check a real server, or measure its speed, from the command line (it's built for the device too, as
+`build/cp0-cross/Release/netshares-sftpcheck`):
+
+```shell
+NETSHARES_PASSWORD='...' ./build/linux-x86-64/Debug/netshares-sftpcheck --host-key SHA256:... \
+  <host[:port]> <user> [folder or file]
+# A file is downloaded (and discarded) to time it; --ciphers, --windows and --mib compare settings.
+```
+
+Without `--host-key` it stops and prints the server's key. Compare it with the server's own
+(`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server) before using it.
 
 ### Scripted UI runs
 

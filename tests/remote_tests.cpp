@@ -6,7 +6,10 @@
  * Unit tests always run. SMB integration tests run only when
  * NETSHARES_TEST_SMB_HOST is set, against the test server from
  * scripts/test-samba-setup.sh (shares "nstest" and "nspublic", user
- * nstest / nstest-pass).
+ * nstest / nstest-pass). SFTP integration tests run only when
+ * NETSHARES_TEST_SFTP_HOST and NETSHARES_TEST_SFTP_HOST_KEY are set,
+ * against the server from scripts/test-sftp-setup.sh (port 2222, or
+ * NETSHARES_TEST_SFTP_PORT).
  */
 
 #include "download.h"
@@ -148,6 +151,7 @@ void test_formatting_and_paths() {
 class FakeFs final : public remote::RemoteFs {
 public:
     std::thread::id last_thread;
+    remote::Protocol protocol() const override { return remote::Protocol::Smb; }
     bool list_shares(const remote::ConnectParams&, std::vector<remote::ShareInfo>& shares, std::string&) override {
         last_thread = std::this_thread::get_id();
         shares = {{"media", ""}};
@@ -289,6 +293,9 @@ public:
     }
 
     uint64_t free_space(const std::string&) override { return 1ULL << 40; }
+
+    remote::Protocol protocol_ = remote::Protocol::Smb;  // name rules the engines apply
+    remote::Protocol protocol() const override { return protocol_; }
 
     bool list_shares(const remote::ConnectParams&, std::vector<remote::ShareInfo>&, std::string&) override {
         return true;
@@ -872,7 +879,319 @@ void test_smb(const std::string& host) {
     CHECK(contains(error, "refused"));
 }
 
+// Against the server from scripts/test-sftp-setup.sh, through the router the
+// app uses.
+void test_sftp(const std::string& host, uint16_t port, const std::string& host_key) {
+    namespace fsys = std::filesystem;
+    auto fs = remote::make_remote_fs();
+    std::string error;
+    const fsys::path server_root = "/srv/netshares-test/files";
+    const bool server_here = fsys::exists(server_root);
+
+    remote::ConnectParams login;
+    login.protocol = remote::Protocol::Sftp;
+    login.host = host;
+    login.port = port;
+    login.username = "nstest";
+    login.password = "nstest-pass";
+    login.share = server_root.string();  // the start folder
+    login.host_key = host_key;
+
+    // Host keys: none given, or a different one, refuses to connect.
+    {
+        auto no_key = login;
+        no_key.host_key.clear();
+        CHECK(!fs->connect(no_key, error));
+        CHECK(error.rfind("Unknown host key SHA256:", 0) == 0);
+        auto wrong_key = login;
+        wrong_key.host_key = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+        CHECK(!fs->connect(wrong_key, error));
+        CHECK(contains(error, "host key has changed"));
+    }
+
+    auto wrong = login;
+    wrong.password = "not-the-password";
+    CHECK(!fs->connect(wrong, error));
+    CHECK(error == "Wrong username or password");
+
+    auto missing_folder = login;
+    missing_folder.share = "/srv/netshares-test/no-such-folder";
+    CHECK(!fs->connect(missing_folder, error));
+    CHECK(contains(error, "Folder not found"));
+
+    auto refused = login;
+    refused.host = "127.0.0.1";
+    refused.port = 1;  // nothing listens here
+    CHECK(!fs->connect(refused, error));
+    CHECK(contains(error, "refused"));
+
+    // Listing.
+    CHECK(fs->connect(login, error));
+    CHECK(fs->protocol() == remote::Protocol::Sftp && fs->connected_to(login));
+    std::vector<remote::Entry> entries;
+    CHECK(fs->list_dir("", entries, error));
+    const auto find = [&](const char* name) -> const remote::Entry* {
+        for (const auto& e : entries) {
+            if (e.name == name) return &e;
+        }
+        return nullptr;
+    };
+    CHECK(find("readme.txt") && !find("readme.txt")->is_dir && find("readme.txt")->size == 32);
+    CHECK(find("Movies") && find("Movies")->is_dir);
+    CHECK(find("movies-link") && find("movies-link")->is_dir);  // a symlink, followed
+    CHECK(find(".hidden-config"));
+    CHECK(!find(".") && !find(".."));
+    CHECK(fs->list_dir("Documents", entries, error) && entries.size() == 150);
+    CHECK(fs->list_dir("movies-link/Sci-Fi", entries, error));
+    CHECK(entries.size() == 1 && entries[0].name == "trailer.mkv" && entries[0].size == 2400000);
+    CHECK(!fs->list_dir("does-not-exist", entries, error));
+    CHECK(contains(error, "Not found"));
+
+    // Reading: small reads (smaller than one answer), and jumping around.
+    {
+        const std::string expected = server_here ? read_file(server_root / "Movies/sample-3MB.bin") : "";
+        auto reader = fs->open_read("Movies/sample-3MB.bin", error);
+        CHECK(reader != nullptr);
+        std::string got;
+        uint8_t buffer[1000];
+        for (;;) {
+            const int64_t n = reader ? reader->read(buffer, sizeof(buffer), got.size(), error) : -1;
+            if (n <= 0) {
+                CHECK(n == 0);
+                break;
+            }
+            got.append(reinterpret_cast<const char*>(buffer), static_cast<std::size_t>(n));
+        }
+        CHECK(got.size() == 3145728);
+        if (server_here) {
+            CHECK(got == expected);
+            uint8_t chunk[4096];
+            CHECK(reader->read(chunk, sizeof(chunk), 2000000, error) == 4096);
+            CHECK(std::memcmp(chunk, expected.data() + 2000000, 4096) == 0);
+            CHECK(reader->read(chunk, sizeof(chunk), 10, error) == 4096);
+            CHECK(std::memcmp(chunk, expected.data() + 10, 4096) == 0);
+        }
+        CHECK(reader->read(buffer, sizeof(buffer), 3145728, error) == 0);
+    }
+
+    // Download a folder tree with the engine.
+    {
+        const fsys::path dest = fsys::temp_directory_path() / "netshares-sftp-download";
+        fsys::remove_all(dest);
+        CHECK(fs->list_dir("", entries, error));
+        std::vector<remote::Entry> movies;
+        for (const auto& e : entries) {
+            if (e.name == "Movies") movies.push_back(e);
+        }
+        remote::DownloadPlan plan;
+        CHECK(remote::plan_download(*fs, "", movies, dest.string(), plan, error));
+        CHECK(plan.files.size() == 2 && plan.total_bytes == 3145728 + 2400000);
+        remote::TransferProgress progress;
+        const auto result = remote::run_download(*fs, plan, dest.string(), remote::ConflictPolicy::Replace, progress);
+        CHECK(result.ok && result.transferred == 2);
+        if (server_here) {
+            CHECK(read_file(dest / "Movies/sample-3MB.bin") == read_file(server_root / "Movies/sample-3MB.bin"));
+            CHECK(read_file(dest / "Movies/Sci-Fi/trailer.mkv") ==
+                  read_file(server_root / "Movies/Sci-Fi/trailer.mkv"));
+        }
+        CHECK(!has_part_files(dest));
+        fsys::remove_all(dest);
+    }
+
+    // Upload a file and a folder, then again with Replace; check, clean up.
+    {
+        const fsys::path local = fsys::temp_directory_path() / "netshares-sftp-upload";
+        fsys::remove_all(local);
+        std::string big(1500000, '\0');
+        for (std::size_t i = 0; i < big.size(); ++i) big[i] = static_cast<char>(i * 7 + 3);
+        write_file(local / "big.bin", big);
+        write_file(local / "Folder/inner/note.txt", "inner note");
+
+        std::vector<remote::Entry> picked;
+        CHECK(remote::list_local_dir(local.string(), picked, error));
+        CHECK(fs->make_dir("sftp-upload-test", error));
+        CHECK(fs->make_dir("sftp-upload-test", error));  // existing folder is fine
+
+        remote::UploadPlan plan;
+        CHECK(remote::plan_upload(*fs, local.string(), picked, "sftp-upload-test", plan, error));
+        CHECK(plan.files.size() == 2 && plan.conflicts == 0);
+        remote::TransferProgress progress;
+        auto result = remote::run_upload(*fs, plan, "sftp-upload-test", remote::ConflictPolicy::Replace, progress);
+        CHECK(result.ok && result.transferred == 2);
+
+        write_file(local / "Folder/inner/note.txt", "replaced note");
+        CHECK(remote::plan_upload(*fs, local.string(), picked, "sftp-upload-test", plan, error));
+        CHECK(plan.conflicts == 2);
+        remote::TransferProgress progress2;
+        result = remote::run_upload(*fs, plan, "sftp-upload-test", remote::ConflictPolicy::Replace, progress2);
+        CHECK(result.ok && result.transferred == 2);
+
+        remote::Entry entry;
+        bool exists = false;
+        CHECK(fs->stat("sftp-upload-test/big.bin", entry, exists, error) && exists && entry.size == big.size());
+        CHECK(fs->stat("sftp-upload-test/big.bin.netshares-part", entry, exists, error) && !exists);
+        CHECK(fs->stat("sftp-upload-test/Folder/inner/note.txt.netshares-old", entry, exists, error) && !exists);
+        CHECK(fs->free_space("") > 0);
+        if (server_here) {
+            CHECK(read_file(server_root / "sftp-upload-test/big.bin") == big);
+            CHECK(read_file(server_root / "sftp-upload-test/Folder/inner/note.txt") == "replaced note");
+        }
+        const auto removed = remote::delete_tree(*fs, "sftp-upload-test", true);
+        CHECK(removed.ok && removed.files_deleted == 2 && removed.folders_deleted == 3);
+        CHECK(fs->stat("sftp-upload-test", entry, exists, error) && !exists);
+        fsys::remove_all(local);
+    }
+
+    // New folder (with a name Windows wouldn't allow), rename, delete.
+    {
+        CHECK(remote::create_folder(*fs, "", "sftp ops: test?", error));
+        CHECK(!remote::create_folder(*fs, "", "sftp ops: test?", error));
+        CHECK(remote::create_folder(*fs, "sftp ops: test?", "inner", error));
+        auto writer = fs->open_write("sftp ops: test?/inner/file.txt", error);
+        CHECK(writer && writer->write(reinterpret_cast<const uint8_t*>("hi"), 2, 0, error) && writer->finish(error));
+        writer.reset();
+        CHECK(!fs->remove_dir("sftp ops: test?/inner", error));
+        CHECK(error == "Folder isn't empty");
+        CHECK(remote::rename_item(*fs, "", "sftp ops: test?", "sftp-renamed", error));
+        CHECK(remote::rename_item(*fs, "sftp-renamed", "inner", "INNER", error));  // case-only
+        CHECK(fs->make_dir("sftp-renamed/other", error));
+        CHECK(!fs->rename("sftp-renamed/other", "sftp-renamed/INNER", error));  // target exists
+        CHECK(contains(error, "already exists"));
+        remote::Entry entry;
+        bool exists = false;
+        CHECK(fs->stat("sftp-renamed/INNER/file.txt", entry, exists, error) && exists && entry.size == 2);
+        const auto result = remote::delete_tree(*fs, "sftp-renamed", true);
+        CHECK(result.ok && result.files_deleted == 1 && result.folders_deleted == 3);
+        CHECK(fs->stat("sftp-renamed", entry, exists, error) && !exists);
+    }
+
+    // The home folder as the start (the test user has none: sshd starts in /).
+    {
+        auto home = login;
+        home.share.clear();
+        CHECK(fs->connect(home, error));
+        CHECK(fs->list_dir("", entries, error) && !entries.empty());
+    }
+
+    fs->disconnect();
+    CHECK(!fs->connected());
+}
+
 } // namespace
+
+void test_sftp_error_text() {
+    using remote::describe_ssh_error;
+    using remote::describe_sftp_status;
+    CHECK(describe_ssh_error("Failed to connect: Connection refused", "pi") ==
+          "pi refused the connection. Is SSH turned on?");
+    CHECK(describe_ssh_error("Timeout connecting to 10.0.0.9", "10.0.0.9") == "10.0.0.9 didn't respond in time");
+    CHECK(describe_ssh_error("Failed to resolve hostname nas (Name or service not known)", "nas") ==
+          "Couldn't find nas. Try its IP address");
+    CHECK(describe_ssh_error("Failed to connect: No route to host", "pi") ==
+          "Can't reach pi. Check Wi-Fi and the address");
+    CHECK(describe_ssh_error("Socket error: disconnected", "pi") == "The connection to pi was lost");
+    CHECK(describe_ssh_error("kex error : no match for method encryption client->server", "pi") ==
+          "pi and NetShares have no encryption method in common");
+    CHECK(describe_ssh_error("", "pi") == "Couldn't connect to pi");
+    CHECK(describe_ssh_error("Something new", "pi") == "Something new");
+
+    CHECK(describe_sftp_status(2, true, "pi") == "Not found (it may have been moved or deleted)");
+    CHECK(describe_sftp_status(3, true, "pi") == "Access denied");
+    CHECK(describe_sftp_status(11, true, "pi") == "Something with that name already exists");
+    CHECK(describe_sftp_status(4, true, "pi") == "The server refused (no reason given)");
+    CHECK(describe_sftp_status(2, false, "pi") == "The connection to pi was lost");
+}
+
+void test_sftp_name_rules() {
+    using remote::Protocol;
+    using remote::validate_name;
+    // Allowed on Linux servers, not on Windows ones.
+    for (const char* name : {"a:b", "what?", "star*", "quote\"", "pipe|", "back\\slash", "<tag>", "trailing.",
+                             "trailing "}) {
+        CHECK(validate_name(name, Protocol::Sftp).empty());
+        CHECK(!validate_name(name, Protocol::Smb).empty());
+    }
+    CHECK(validate_name("a/b", Protocol::Sftp) == "Names can't contain /");
+    CHECK(!validate_name("", Protocol::Sftp).empty());
+    CHECK(!validate_name("..", Protocol::Sftp).empty());
+    CHECK(!validate_name("tab\there", Protocol::Sftp).empty());
+    CHECK(!validate_name(std::string(256, 'x'), Protocol::Sftp).empty());
+    CHECK(validate_name("photo.jpg").empty());  // SMB by default
+}
+
+// Records calls, for checking which backend the router uses.
+class RecordingFs final : public remote::RemoteFs {
+public:
+    explicit RecordingFs(remote::Protocol protocol) : protocol_(protocol) {}
+    remote::Protocol protocol_;
+    bool is_connected = false;
+    std::vector<std::string> calls;
+
+    remote::Protocol protocol() const override { return protocol_; }
+    bool list_shares(const remote::ConnectParams&, std::vector<remote::ShareInfo>&, std::string&) override {
+        calls.push_back("list_shares");
+        return true;
+    }
+    bool connect(const remote::ConnectParams&, std::string&) override {
+        calls.push_back("connect");
+        is_connected = true;
+        return true;
+    }
+    void disconnect() override {
+        calls.push_back("disconnect");
+        is_connected = false;
+    }
+    bool connected() const override { return is_connected; }
+    bool connected_to(const remote::ConnectParams&) const override { return is_connected; }
+    bool list_dir(const std::string&, std::vector<remote::Entry>&, std::string&) override {
+        calls.push_back("list_dir");
+        return true;
+    }
+    std::unique_ptr<remote::RemoteReader> open_read(const std::string&, std::string&) override { return nullptr; }
+    std::unique_ptr<remote::RemoteWriter> open_write(const std::string&, std::string&) override { return nullptr; }
+    bool stat(const std::string&, remote::Entry&, bool& exists, std::string&) override {
+        exists = false;
+        return true;
+    }
+    bool make_dir(const std::string&, std::string&) override { return true; }
+    bool rename(const std::string&, const std::string&, std::string&) override { return true; }
+    bool remove_file(const std::string&, std::string&) override { return true; }
+    bool remove_dir(const std::string&, std::string&) override { return true; }
+    uint64_t free_space(const std::string&) override { return 0; }
+};
+
+void test_routing_fs() {
+    auto smb_owned = std::make_unique<RecordingFs>(remote::Protocol::Smb);
+    auto sftp_owned = std::make_unique<RecordingFs>(remote::Protocol::Sftp);
+    RecordingFs& smb = *smb_owned;
+    RecordingFs& sftp = *sftp_owned;
+    auto router = remote::make_routing_fs(std::move(smb_owned), std::move(sftp_owned));
+    std::string error;
+    std::vector<remote::Entry> entries;
+
+    remote::ConnectParams smb_params;
+    smb_params.host = "tower";
+    remote::ConnectParams sftp_params = smb_params;
+    sftp_params.protocol = remote::Protocol::Sftp;
+
+    // SMB: share list and connection go to the SMB backend.
+    std::vector<remote::ShareInfo> shares;
+    CHECK(router->list_shares(smb_params, shares, error));
+    CHECK(router->connect(smb_params, error) && router->list_dir("", entries, error));
+    CHECK(router->protocol() == remote::Protocol::Smb);
+    CHECK(smb.calls == (std::vector<std::string>{"list_shares", "connect", "list_dir"}));
+    CHECK(router->connected_to(smb_params) && !router->connected_to(sftp_params));
+
+    // Switching to SFTP drops the SMB connection; later calls go to SFTP.
+    CHECK(router->connect(sftp_params, error) && router->list_dir("", entries, error));
+    CHECK(router->protocol() == remote::Protocol::Sftp);
+    CHECK(!smb.is_connected && sftp.is_connected);
+    CHECK(sftp.calls.back() == "list_dir" && smb.calls.back() == "disconnect");
+    CHECK(router->connected_to(sftp_params) && !router->connected_to(smb_params));
+
+    router->disconnect();
+    CHECK(!router->connected() && !smb.is_connected && !sftp.is_connected);
+}
 
 void test_remove_partial_files() {
 #ifndef _WIN32
@@ -923,6 +1242,9 @@ int main() {
     test_formatting_and_paths();
     test_download_engine();
     test_remove_partial_files();
+    test_sftp_error_text();
+    test_sftp_name_rules();
+    test_routing_fs();
     test_upload_engine();
     test_file_ops();
     test_worker_runs_jobs_off_thread_in_order();
@@ -934,6 +1256,20 @@ int main() {
         std::printf("SMB integration tests ran against %s\n", host);
     } else {
         std::printf("SMB integration tests skipped (set NETSHARES_TEST_SMB_HOST)\n");
+    }
+
+    if (const char* host = std::getenv("NETSHARES_TEST_SFTP_HOST"); host && *host) {
+        const char* key = std::getenv("NETSHARES_TEST_SFTP_HOST_KEY");
+        const char* port = std::getenv("NETSHARES_TEST_SFTP_PORT");
+        if (!key || !*key) {
+            std::fprintf(stderr, "NETSHARES_TEST_SFTP_HOST_KEY is required (scripts/test-sftp-setup.sh prints it)\n");
+            ++failures;
+        } else {
+            test_sftp(host, port && *port ? static_cast<uint16_t>(std::atoi(port)) : 2222, key);
+            std::printf("SFTP integration tests ran against %s\n", host);
+        }
+    } else {
+        std::printf("SFTP integration tests skipped (set NETSHARES_TEST_SFTP_HOST)\n");
     }
 
     if (failures) {
