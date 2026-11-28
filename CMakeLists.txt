@@ -629,5 +629,16 @@ target_link_libraries(${PROJECT_NAME}
         ${PROJECT_NAME}_viewmodel
 )
 
+# ====================================================
+# Tests (desktop builds only; the model layer has no LVGL dependency)
+#   ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
+# ====================================================
+if(USE_DESKTOP)
+    enable_testing()
+    add_executable(${PROJECT_NAME}_model_tests tests/model_tests.cpp)
+    target_link_libraries(${PROJECT_NAME}_model_tests PRIVATE ${PROJECT_NAME}_model)
+    add_test(NAME model_tests COMMAND ${PROJECT_NAME}_model_tests)
+endif()
+
 # Package deb
 include(cmake/cm0-package.cmake)

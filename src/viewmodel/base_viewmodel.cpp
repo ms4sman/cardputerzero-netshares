@@ -4,6 +4,8 @@
 
 #include "base_viewmodel.h"
 
+#include "server_store.h"
+
 #include <utility>
 
 namespace viewmodel {
@@ -46,6 +48,22 @@ void BaseViewModel::show_servers() {
 
 void BaseViewModel::request_quit() {
     quit_requested_subject_.set(true);
+}
+
+std::string BaseViewModel::load_servers(const std::string& path) {
+    store_path_ = path;
+    std::vector<model::ServerConfig> servers;
+    std::string error;
+    if (!model::load_servers(path, servers, error)) {
+        return error;
+    }
+    model_.set_servers(std::move(servers));
+    servers_revision_subject_.set(servers_revision_subject_.value() + 1);
+    return {};
+}
+
+std::string BaseViewModel::take_storage_error() {
+    return std::exchange(storage_error_, {});
 }
 
 const std::vector<model::ServerConfig>& BaseViewModel::servers() const {
@@ -91,12 +109,15 @@ std::string BaseViewModel::save_server(const model::ServerConfig& server) {
         return error;
     }
 
+    // Don't keep credentials the user switched off.
     model::ServerConfig cleaned = server;
     if (cleaned.guest) {
-        // Don't keep credentials the user switched off.
         cleaned.username.clear();
         cleaned.password.clear();
         cleaned.domain.clear();
+    }
+    if (!cleaned.remember_password) {
+        cleaned.password.clear();
     }
 
     const int index = model_.editing_index();
@@ -105,14 +126,14 @@ std::string BaseViewModel::save_server(const model::ServerConfig& server) {
     } else {
         model_.add_server(std::move(cleaned));
     }
-    bump_servers_revision();
+    servers_changed();
     show_servers();
     return {};
 }
 
 void BaseViewModel::delete_server(std::size_t index) {
     model_.remove_server(index);
-    bump_servers_revision();
+    servers_changed();
 }
 
 void BaseViewModel::set_page(model::AppPage page) {
@@ -120,7 +141,13 @@ void BaseViewModel::set_page(model::AppPage page) {
     current_page_subject_.set(static_cast<int32_t>(page));
 }
 
-void BaseViewModel::bump_servers_revision() {
+void BaseViewModel::servers_changed() {
+    if (!store_path_.empty()) {
+        std::string error;
+        if (!model::save_servers(store_path_, model_.servers(), error)) {
+            storage_error_ = error;
+        }
+    }
     servers_revision_subject_.set(servers_revision_subject_.value() + 1);
 }
 

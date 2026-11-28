@@ -39,6 +39,9 @@ Design, phases and key layout: [docs/ROADMAP.md](docs/ROADMAP.md). Builds: [docs
   read the relevant one before changing those areas.
 - New dependencies need an MIT-compatible license; LGPL (libsmb2) is linked dynamically. Record third-party notices.
 - Don't claim something works on the device based on the desktop simulator. Say what was actually tested.
+- Run the unit tests (`ctest`, see docs/BUILDING.md) after model changes, and add tests for new model logic.
+  Check UI changes with a scripted run (`NETSHARES_TEST_KEYS`) and look at the screenshots, with
+  `XDG_CONFIG_HOME` pointed at a scratch folder.
 
 ## Environment
 

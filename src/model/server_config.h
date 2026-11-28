@@ -19,6 +19,7 @@ struct ServerConfig {
     std::string password;
     std::string domain;    // optional workgroup or domain
     bool guest = false;    // connect without credentials
+    bool remember_password = true;  // false: never saved, asked for on connect
 
     std::string display_name() const { return name.empty() ? host : name; }
 };

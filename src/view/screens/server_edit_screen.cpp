@@ -26,6 +26,14 @@ std::string text_of(lv_obj_t* textarea) {
     return text ? text : "";
 }
 
+lv_obj_t* make_row(lv_obj_t* form) {
+    auto* row = lv_obj_create(form);
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, view::kScreenWidth, kRowHeight);
+    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    return row;
+}
+
 } // namespace
 
 ServerEditScreen::ServerEditScreen(ScreenContext context) : BaseScreen(context) {}
@@ -34,7 +42,6 @@ void ServerEditScreen::build_content(lv_obj_t* content) {
     const bool adding = view_model().is_adding_server();
     view_model().set_title(adding ? "Add server" : "Edit server");
     const model::ServerConfig server = view_model().server_being_edited();
-    guest_ = server.guest;
 
     auto* form = lv_obj_create(content);
     lv_obj_remove_style_all(form);
@@ -48,14 +55,15 @@ void ServerEditScreen::build_content(lv_obj_t* content) {
     build_text_field(form, Name, "Name", "optional", server.name, false);
     build_text_field(form, Host, "Host", "name or IP, e.g. tower", server.host, false);
     build_text_field(form, Share, "Share", "optional: list all shares", server.share, false);
+    build_checkbox(form, Guest, "Guest access (no login)", server.guest);
     build_text_field(form, Username, "User", "", server.username, false);
     build_text_field(form, Password, "Password", "", server.password, true);
+    build_checkbox(form, RememberPassword, "Remember password", server.remember_password);
     build_text_field(form, Domain, "Domain", "optional", server.domain, false);
-    build_guest_field(form);
 
     key_bar().set_hints({{"Tab", "Next"}, {"Enter", "Save"}, {"Esc", "Cancel"}});
 
-    set_guest(guest_);
+    refresh_enabled();
     focus(adding ? Host : Name);
 }
 
@@ -66,11 +74,7 @@ void ServerEditScreen::build_text_field(lv_obj_t* form,
                                         const std::string& value,
                                         bool password) {
     const auto colors = view::palette(view_model().is_dark_mode());
-
-    auto* row = lv_obj_create(form);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, view::kScreenWidth, kRowHeight);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+    auto* row = make_row(form);
 
     auto* label = lv_label_create(row);
     lv_label_set_text(label, label_text);
@@ -101,44 +105,50 @@ void ServerEditScreen::build_text_field(lv_obj_t* form,
     // Keys are fed in by handle_key(), not through LVGL focus groups.
     lv_obj_remove_flag(input, LV_OBJ_FLAG_CLICK_FOCUSABLE);
 
-    fields_[field] = {row, label, input};
+    fields_[field] = {row, label, input, false, false};
 }
 
-void ServerEditScreen::build_guest_field(lv_obj_t* form) {
-    const auto colors = view::palette(view_model().is_dark_mode());
-
-    auto* row = lv_obj_create(form);
-    lv_obj_remove_style_all(row);
-    lv_obj_set_size(row, view::kScreenWidth, kRowHeight);
-    lv_obj_clear_flag(row, LV_OBJ_FLAG_SCROLLABLE);
+void ServerEditScreen::build_checkbox(lv_obj_t* form, Field field, const char* text, bool checked) {
+    auto* row = make_row(form);
 
     auto* box = lv_label_create(row);
     lv_obj_set_style_text_font(box, assets().load_icon_font(16), 0);
     lv_obj_align(box, LV_ALIGN_LEFT_MID, kInputX, 0);
 
-    guest_text_ = lv_label_create(row);
-    lv_label_set_text(guest_text_, "Guest access (no login)");
-    lv_obj_set_style_text_font(guest_text_, assets().load_standard_font(13), 0);
-    lv_obj_set_style_text_color(guest_text_, colors.text, 0);
-    lv_obj_align(guest_text_, LV_ALIGN_LEFT_MID, kInputX + 22, 0);
+    auto* label = lv_label_create(row);
+    lv_label_set_text(label, text);
+    lv_obj_set_style_text_font(label, assets().load_standard_font(13), 0);
+    lv_obj_align(label, LV_ALIGN_LEFT_MID, kInputX + 22, 0);
 
-    fields_[Guest] = {row, nullptr, box};
+    fields_[field] = {row, label, box, true, false};
+    set_checked(field, checked);
+}
+
+void ServerEditScreen::set_checked(Field field, bool checked) {
+    auto& widgets = fields_[field];
+    widgets.checked = checked;
+    const auto colors = view::palette(view_model().is_dark_mode());
+    lv_label_set_text(widgets.input, checked ? view::ICON_CHECKBOX_ON : view::ICON_CHECKBOX_OFF);
+    lv_obj_set_style_text_color(widgets.input, checked ? colors.primary : colors.text_disabled, 0);
 }
 
 bool ServerEditScreen::field_enabled(std::size_t field) const {
-    if (guest_ && (field == Username || field == Password || field == Domain)) {
-        return false;
+    const bool guest = fields_[Guest].checked;
+    switch (field) {
+        case Username:
+        case RememberPassword:
+        case Domain:
+            return !guest;
+        case Password:
+            return !guest && fields_[RememberPassword].checked;
+        default:
+            return true;
     }
-    return true;
 }
 
-void ServerEditScreen::set_guest(bool guest) {
-    guest_ = guest;
-    const auto colors = view::palette(view_model().is_dark_mode());
-    lv_label_set_text(fields_[Guest].input, guest ? view::ICON_CHECKBOX_ON : view::ICON_CHECKBOX_OFF);
-    lv_obj_set_style_text_color(fields_[Guest].input, guest ? colors.primary : colors.text_disabled, 0);
-    for (const auto field : {Username, Password, Domain}) {
-        lv_obj_set_style_opa(fields_[field].row, guest ? LV_OPA_40 : LV_OPA_COVER, 0);
+void ServerEditScreen::refresh_enabled() {
+    for (std::size_t i = 0; i < fields_.size(); ++i) {
+        lv_obj_set_style_opa(fields_[i].row, field_enabled(i) ? LV_OPA_COVER : LV_OPA_40, 0);
     }
 }
 
@@ -148,8 +158,8 @@ void ServerEditScreen::focus(std::size_t field) {
     for (std::size_t i = 0; i < fields_.size(); ++i) {
         auto& widgets = fields_[i];
         const bool active = i == field;
-        if (i == Guest) {
-            lv_obj_set_style_text_color(guest_text_, active ? colors.primary : colors.text, 0);
+        if (widgets.checkbox) {
+            lv_obj_set_style_text_color(widgets.label, active ? colors.primary : colors.text, 0);
             continue;
         }
         // The textarea shows its blinking cursor only in the focused state.
@@ -232,14 +242,16 @@ bool ServerEditScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
             break;
     }
 
-    if (focused_ == Guest) {
+    auto& widgets = fields_[focused_];
+    if (widgets.checkbox) {
         if (key == ' ' && phase == platform::KeyPhase::Press) {
-            set_guest(!guest_);
+            set_checked(static_cast<Field>(focused_), !widgets.checked);
+            refresh_enabled();
             return true;
         }
         return false;
     }
-    return edit_text(fields_[focused_].input, key);
+    return edit_text(widgets.input, key);
 }
 
 void ServerEditScreen::save() {
@@ -247,14 +259,20 @@ void ServerEditScreen::save() {
     server.name = text_of(fields_[Name].input);
     server.host = text_of(fields_[Host].input);
     server.share = text_of(fields_[Share].input);
+    server.guest = fields_[Guest].checked;
     server.username = text_of(fields_[Username].input);
     server.password = text_of(fields_[Password].input);
+    server.remember_password = fields_[RememberPassword].checked;
     server.domain = text_of(fields_[Domain].input);
-    server.guest = guest_;
 
     const std::string error = view_model().save_server(server);
     if (!error.empty()) {
         toast().show(error, view::widgets::ToastTone::Error, 3200);
+        return;
+    }
+    if (const auto storage_error = view_model().take_storage_error(); !storage_error.empty()) {
+        toast().show("Saved for now, but couldn't write to disk: " + storage_error,
+                     view::widgets::ToastTone::Warning, 4000);
         return;
     }
     toast().show("Server saved", view::widgets::ToastTone::Success);
@@ -265,10 +283,11 @@ view::widgets::HelpContent ServerEditScreen::help() const {
             {
                 {"Tab / Up / Down", "Next / previous field"},
                 {"Type", "Edit the field"},
-                {"Space", "Toggle guest access"},
+                {"Space", "Tick or untick a box"},
                 {"Enter", "Save"},
                 {"Esc", "Cancel"},
                 {"Host", "Add :port for a non-standard port"},
+                {"Remember off", "Password asked on connect"},
             }};
 }
 

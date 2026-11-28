@@ -27,6 +27,7 @@ public:
     void set_current_page(AppPage page) { current_page_ = page; }
 
     const std::vector<ServerConfig>& servers() const { return servers_; }
+    void set_servers(std::vector<ServerConfig> servers);
     void add_server(ServerConfig server);
     void update_server(std::size_t index, ServerConfig server);
     void remove_server(std::size_t index);

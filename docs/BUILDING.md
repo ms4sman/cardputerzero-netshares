@@ -39,7 +39,19 @@ On the desktop, your PC keyboard stands in for the CardputerZero's: arrows, `Ent
 `Backspace` and typing work as on the device. `F1` is help (fn+H on the device) and `F12` takes a
 screenshot (fn+J).
 
+### Unit tests
+
+```shell
+ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
+```
+
+They cover the model layer (validation, host:port parsing, saving and loading servers,
+file permissions) and need no display.
+
 ### Scripted UI runs
+
+Set `XDG_CONFIG_HOME` to a scratch folder for these, so test runs don't touch your real
+saved servers.
 
 Desktop builds can play a key sequence and save screenshots of exactly what is on screen,
 for checking UI flows and making store screenshots:

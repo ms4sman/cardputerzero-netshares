@@ -46,6 +46,12 @@ public:
     void request_quit();
 
     // Servers
+    // Loads the saved list from `path`; later changes are saved there too.
+    // Returns an empty string, or a message if the file couldn't be read.
+    std::string load_servers(const std::string& path);
+    // The last save error since this was called, or empty. Saving happens
+    // after every change; a failure keeps the change for this session only.
+    std::string take_storage_error();
     const std::vector<model::ServerConfig>& servers() const;
     std::size_t selected_server() const;
     void select_server(std::size_t index);
@@ -60,9 +66,11 @@ public:
 
 private:
     void set_page(model::AppPage page);
-    void bump_servers_revision();
+    void servers_changed();
 
     model::BaseModel model_;
+    std::string store_path_;
+    std::string storage_error_;
     reactive::StringSubject<64> title_subject_;
     reactive::BoolSubject dark_mode_subject_;
     reactive::IntSubject current_page_subject_;

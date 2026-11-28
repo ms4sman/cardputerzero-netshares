@@ -118,7 +118,11 @@ void ServersScreen::confirm_delete_selected() {
     const std::string name = view_model().servers()[index].display_name();
     confirm("Delete this server?", name, "Delete", true, [this, index]() {
         view_model().delete_server(index);
-        toast().show("Server deleted");
+        if (const auto error = view_model().take_storage_error(); !error.empty()) {
+            toast().show("Deleted, but couldn't save: " + error, view::widgets::ToastTone::Warning, 4000);
+        } else {
+            toast().show("Server deleted");
+        }
     });
 }
 

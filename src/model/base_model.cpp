@@ -8,6 +8,11 @@
 
 namespace model {
 
+void BaseModel::set_servers(std::vector<ServerConfig> servers) {
+    servers_ = std::move(servers);
+    clamp_selection();
+}
+
 void BaseModel::add_server(ServerConfig server) {
     servers_.push_back(std::move(server));
     selected_server_ = servers_.size() - 1;

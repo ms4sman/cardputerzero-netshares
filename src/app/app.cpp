@@ -14,6 +14,7 @@
 #include "screenshot_service.h"
 #include "screen_manager.h"
 #include "base_viewmodel.h"
+#include "server_store.h"
 #include "theme.h"
 #include "toast.h"
 
@@ -320,6 +321,14 @@ int Application::run() {
     toast.build();
     view::widgets::HelpPopup help(lv_layer_top(), view_model, assets);
     help.build();
+
+    const std::string server_store = model::default_server_store_path();
+    if (const auto error = view_model.load_servers(server_store); !error.empty()) {
+        LOG_WARN("failed to load servers: {}", error);
+        toast.show("Couldn't load saved servers", view::widgets::ToastTone::Error, 4000);
+    } else {
+        LOG_INFO("loaded {} servers from {}", view_model.servers().size(), server_store);
+    }
 
     ScreenManager screen_manager(screen::ScreenContext{view_model, assets, toast});
     screen_manager.start();

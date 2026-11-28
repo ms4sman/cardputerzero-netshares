@@ -84,6 +84,8 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
    *Done in the simulator, pending a device check:* full keyboard input (Shift, sym-layer symbols, repeat),
    key bar, list, confirm dialog, per-screen help, server list and add/edit form (servers kept in memory
    until phase 3).
+   *Saving servers to disk (from phase 3) was pulled forward:* `~/.config/netshares/servers.conf`,
+   mode 0600 in a 0700 folder, written atomically, with a per-server "Remember password" option.
 2. **SMB core:** build libsmb2 (desktop and cross); `RemoteFs` and the SMB backend; worker thread; a test command-line tool against a local Samba server.
 3. **Servers:** server list and edit form, config storage (`0600`), connect and error messages.
 4. **Browse:** share list, folder navigation, sort, file info.
