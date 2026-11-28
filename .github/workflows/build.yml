@@ -38,7 +38,7 @@ jobs:
           cmake --build --preset linux-x86-64-dbg
 
       - name: Start a local Samba test server
-        run: scripts/test-samba-setup.sh
+        run: bash scripts/test-samba-setup.sh
 
       - name: Run tests
         env:
