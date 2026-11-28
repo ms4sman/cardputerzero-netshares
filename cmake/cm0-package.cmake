@@ -19,8 +19,10 @@ if(NETSHARES_DEV_BUILD)
 endif()
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 # The store rejects packages whose Maintainer is still the Template's. This is
-# the project's GitHub identity, with a no-reply address.
-set(APP_MAINTAINER "ms4sman <56928402+ms4sman@users.noreply.github.com>" CACHE STRING "Debian package maintainer")
+# the project's GitHub identity, with a no-reply address. A plain variable, not
+# a cache entry: a cached value survives edits to this file in an existing
+# build folder, which once produced a package with the old placeholder.
+set(APP_MAINTAINER "ms4sman <56928402+ms4sman@users.noreply.github.com>")
 set(APP_PACKAGE_DESCRIPTION "Browse and transfer files on SMB network shares" CACHE STRING "Debian package summary")
 # OFF: NetShares is launched from APPLaunch and never runs as a service. The
 # Template's service unit has no User= line, so it would run as root, which
