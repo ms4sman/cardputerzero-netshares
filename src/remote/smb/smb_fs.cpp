@@ -185,6 +185,7 @@ public:
     }
 
     bool connected() const override { return ctx_ != nullptr; }
+    bool connected_to(const ConnectParams& params) const override { return ctx_ && params_ == params; }
 
     bool list_dir(const std::string& path, std::vector<Entry>& entries, std::string& error) override {
         entries.clear();

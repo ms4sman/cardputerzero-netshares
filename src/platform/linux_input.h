@@ -26,9 +26,9 @@ void init_key_input(lv_display_t* display);
 // Desktop: route LV_EVENT_KEY from an LVGL keypad indev into the router.
 void attach_key_router(lv_indev_t* indev);
 
-// Feed a key into the router directly.
+// Feed a key into the router directly. While a key is held, the router sends
+// its own repeats (for navigation and typing keys) and a long press.
 void route_key(uint32_t key, bool pressed);
-void route_key_repeat(uint32_t key);
 
 void set_key_listener(KeyListener listener, void* user_data);
 void clear_key_listener(KeyListener listener, void* user_data);

@@ -145,6 +145,12 @@ void ListView::set_items(std::vector<ListItem> items, std::size_t selected) {
     set_selected(selected);
 }
 
+void ListView::set_selection_color(lv_color_t color) {
+    for (auto& row : rows_) {
+        lv_obj_set_style_bg_color(row.box, color, 0);
+    }
+}
+
 void ListView::set_empty_message(const char* title, const char* subtitle) {
     if (empty_title_) {
         lv_label_set_text(empty_title_, title ? title : "");

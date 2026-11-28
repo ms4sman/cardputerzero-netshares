@@ -17,6 +17,18 @@ printf 'hello from netshares test share\n' > "$ROOT/files/readme.txt"
 head -c 3145728 /dev/urandom > "$ROOT/files/Movies/sample-3MB.bin"
 printf 'public file\n' > "$ROOT/public/welcome.txt"
 for i in $(seq 1 150); do : > "$ROOT/files/Documents/file-$(printf %03d "$i").txt"; done
+# A mix of file types, a hidden file and a long name, for the browser UI.
+head -c 2400000 /dev/urandom > "$ROOT/files/Movies/Sci-Fi/trailer.mkv"
+head -c 540000 /dev/urandom > "$ROOT/files/Music/track01.flac"
+head -c 180000 /dev/urandom > "$ROOT/files/holiday-photo.jpg"
+head -c 9000 /dev/urandom > "$ROOT/files/backup.zip"
+printf '# notes\n' > "$ROOT/files/notes.md"
+printf 'secret\n' > "$ROOT/files/.hidden-config"
+: > "$ROOT/files/A file with a really long name that will not fit on the CardputerZero screen.txt"
+mkdir -p "$ROOT/files/Photos/2025/Summer holiday in the mountains/Day 3 - the long hike"
+: > "$ROOT/files/Photos/2025/Summer holiday in the mountains/Day 3 - the long hike/IMG_0001.jpg"
+touch -d '2024-03-01 10:00' "$ROOT/files/backup.zip"
+touch -d '2025-08-15 18:30' "$ROOT/files/holiday-photo.jpg"
 chown -R nstest:nstest "$ROOT"
 
 if ! grep -q "$MARK" /etc/samba/smb.conf; then

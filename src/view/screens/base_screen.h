@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "action_menu.h"
 #include "base_viewmodel.h"
 #include "confirm_dialog.h"
 #include "help_popup.h"
@@ -75,8 +76,14 @@ protected:
                  bool destructive,
                  std::function<void()> on_confirm);
 
+    // Information box with just OK.
+    void inform(const std::string& line, const std::string& subject);
+
     // Asks for one line of text, e.g. a password.
     void ask_text(const std::string& prompt, bool password, std::function<void(const std::string&)> on_submit);
+
+    // Shows the Tab action menu.
+    void show_menu(const std::string& title, std::vector<view::widgets::MenuItem> items);
 
     remote::Worker& worker();
 
@@ -95,6 +102,7 @@ private:
     std::unique_ptr<view::widgets::KeyBar> key_bar_;
     std::unique_ptr<view::widgets::ConfirmDialog> dialog_;
     std::unique_ptr<view::widgets::TextPrompt> prompt_;
+    std::unique_ptr<view::widgets::ActionMenu> menu_;
 };
 
 } // namespace screen

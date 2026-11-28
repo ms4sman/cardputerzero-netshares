@@ -26,7 +26,17 @@ lv_subject_t* BaseViewModel::servers_revision_subject() { return servers_revisio
 lv_subject_t* BaseViewModel::quit_requested_subject() { return quit_requested_subject_.native(); }
 
 void BaseViewModel::set_title(const char* title) {
-    title_subject_.set(title);
+    std::string text = title ? title : "";
+    // Titles are mostly paths, where the end matters: if one is too long for
+    // the buffer, keep the end (at a UTF-8 character boundary).
+    if (text.size() >= kTitleCapacity) {
+        std::size_t start = text.size() - (kTitleCapacity - 1);
+        while (start < text.size() && (static_cast<unsigned char>(text[start]) & 0xC0) == 0x80) {
+            ++start;
+        }
+        text.erase(0, start);
+    }
+    title_subject_.set(text.c_str());
 }
 
 bool BaseViewModel::is_dark_mode() const {
@@ -153,13 +163,35 @@ void BaseViewModel::begin_connect(std::size_t index, const std::string& password
     if (!password.empty()) {
         server.password = password;
     }
+    // A server saved with a share opens straight into it; Esc from its top
+    // folder still reaches the share list.
+    const std::string share = server.share;
     model_.set_active_server(std::move(server));
-    set_page(model::AppPage::Shares);
+    if (!share.empty()) {
+        open_share(share);
+    } else {
+        set_page(model::AppPage::Shares);
+    }
 }
 
 const model::ServerConfig& BaseViewModel::active_server() const {
     return model_.active_server();
 }
+
+void BaseViewModel::open_share(const std::string& share) {
+    model_.set_active_share(share);
+    set_page(model::AppPage::Browser);
+}
+
+void BaseViewModel::back_to_shares() {
+    set_page(model::AppPage::Shares);
+}
+
+const std::string& BaseViewModel::active_share() const { return model_.active_share(); }
+model::SortOrder BaseViewModel::sort_order() const { return model_.sort_order(); }
+void BaseViewModel::set_sort_order(model::SortOrder order) { model_.set_sort_order(order); }
+bool BaseViewModel::show_hidden() const { return model_.show_hidden(); }
+void BaseViewModel::set_show_hidden(bool show) { model_.set_show_hidden(show); }
 
 void BaseViewModel::set_page(model::AppPage page) {
     model_.set_current_page(page);

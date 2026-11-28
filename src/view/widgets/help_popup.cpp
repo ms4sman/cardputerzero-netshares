@@ -69,7 +69,7 @@ void HelpPopup::build() {
         lv_obj_align(widgets.key, LV_ALIGN_LEFT_MID, 0, 0);
 
         widgets.action = lv_label_create(widgets.row);
-        lv_obj_set_width(widgets.action, kPanelWidth - 24 - kKeyWidth);
+        lv_obj_set_size(widgets.action, kPanelWidth - 24 - kKeyWidth, kRowHeight);  // one line, never wraps
         lv_label_set_long_mode(widgets.action, LV_LABEL_LONG_DOT);
         lv_obj_set_style_text_font(widgets.action, action_font, 0);
         lv_obj_align(widgets.action, LV_ALIGN_LEFT_MID, kKeyWidth, 0);

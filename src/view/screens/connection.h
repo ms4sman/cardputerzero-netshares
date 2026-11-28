@@ -1,0 +1,27 @@
+/*
+ * SPDX-License-Identifier: MIT
+ *
+ * Builds RemoteFs connection parameters from a saved server.
+ */
+
+#pragma once
+
+#include "remote_fs.h"
+#include "server_config.h"
+
+#include <string>
+
+namespace screen {
+
+inline remote::ConnectParams connect_params(const model::ServerConfig& server, const std::string& share = {}) {
+    remote::ConnectParams params;
+    model::split_host_port(server.host, params.host, params.port);
+    params.share = share.empty() ? server.share : share;
+    params.username = server.username;
+    params.password = server.password;
+    params.domain = server.domain;
+    params.guest = server.guest;
+    return params;
+}
+
+} // namespace screen

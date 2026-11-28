@@ -43,6 +43,8 @@ public:
     void build() override;
 
     void set_items(std::vector<ListItem> items, std::size_t selected = 0);
+    // For lists drawn on a panel whose colour matches the default highlight.
+    void set_selection_color(lv_color_t color);
     void set_empty_message(const char* title, const char* subtitle);
 
     std::size_t count() const { return items_.size(); }

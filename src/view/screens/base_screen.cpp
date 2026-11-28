@@ -16,6 +16,7 @@ BaseScreen::BaseScreen(ScreenContext context) : context_(context) {}
 BaseScreen::~BaseScreen() {
     alive_.reset();  // expire pending worker completions first
     // Widgets next: they delete their own LVGL objects, then the root goes.
+    menu_.reset();
     prompt_.reset();
     dialog_.reset();
     key_bar_.reset();
@@ -53,6 +54,8 @@ void BaseScreen::init() {
     // Last, so it sits above everything else on the screen.
     dialog_ = std::make_unique<view::widgets::ConfirmDialog>(root_, context_.view_model, context_.assets);
     dialog_->build();
+    menu_ = std::make_unique<view::widgets::ActionMenu>(root_, context_.view_model, context_.assets);
+    menu_->build();
     prompt_ = std::make_unique<view::widgets::TextPrompt>(root_, context_.view_model, context_.assets);
     prompt_->build();
 }
@@ -74,6 +77,12 @@ bool BaseScreen::dispatch_key(uint32_t key, platform::KeyPhase phase) {
         }
         return true;
     }
+    if (menu_ && menu_->visible()) {
+        if (phase != platform::KeyPhase::LongPress) {
+            menu_->handle_key(key);
+        }
+        return true;
+    }
     return handle_key(key, phase);
 }
 
@@ -91,11 +100,21 @@ void BaseScreen::confirm(const std::string& prompt,
     dialog_->show(prompt, subject, confirm_label, destructive, std::move(on_confirm));
 }
 
+void BaseScreen::inform(const std::string& line, const std::string& subject) {
+    context_.toast.hide();
+    dialog_->show(line, subject, "OK", false, nullptr, false);
+}
+
 void BaseScreen::ask_text(const std::string& prompt,
                           bool password,
                           std::function<void(const std::string&)> on_submit) {
     context_.toast.hide();
     prompt_->show(prompt, password, std::move(on_submit));
+}
+
+void BaseScreen::show_menu(const std::string& title, std::vector<view::widgets::MenuItem> items) {
+    context_.toast.hide();
+    menu_->show(title, std::move(items));
 }
 
 remote::Worker& BaseScreen::worker() { return context_.worker; }

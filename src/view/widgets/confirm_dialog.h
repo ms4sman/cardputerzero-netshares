@@ -28,11 +28,13 @@ public:
     void build() override;
 
     // destructive: red confirm button (delete); otherwise the accent colour.
+    // show_cancel: false for information boxes, which only need OK.
     void show(const std::string& prompt,
               const std::string& subject,
               const std::string& confirm_label,
               bool destructive,
-              std::function<void()> on_confirm);
+              std::function<void()> on_confirm,
+              bool show_cancel = true);
     void hide();
     bool visible() const;
 
@@ -44,6 +46,7 @@ private:
     app::AssetManager& assets_;
     lv_obj_t* prompt_{nullptr};
     lv_obj_t* subject_{nullptr};
+    lv_obj_t* cancel_button_{nullptr};
     lv_obj_t* confirm_button_{nullptr};
     lv_obj_t* confirm_label_{nullptr};
     std::function<void()> on_confirm_;

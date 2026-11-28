@@ -32,6 +32,11 @@ namespace platform {
 namespace {
 
 constexpr uint32_t kLongPressMs = 700;
+// Held keys repeat in software: the CardputerZero keyboard driver (tca8418)
+// has no autorepeat (no EV_REP), and doing it here behaves the same on the
+// desktop. First repeat after kRepeatDelayMs, then every kRepeatIntervalMs.
+constexpr uint32_t kRepeatDelayMs    = 350;
+constexpr uint32_t kRepeatIntervalMs = 60;
 
 KeyListener key_listener = nullptr;
 void* key_listener_user_data = nullptr;
@@ -40,28 +45,41 @@ void* key_release_listener_user_data = nullptr;
 
 uint32_t held_key = 0;
 uint32_t held_since = 0;
+uint32_t next_repeat_ms = 0;  // time since held_since at which to repeat next
 bool long_press_sent = false;
-lv_timer_t* long_press_timer = nullptr;
+lv_timer_t* hold_timer = nullptr;
+
+bool repeats(uint32_t key);
 
 bool emit(uint32_t key, KeyPhase phase) {
     return key_listener && key_listener(key, phase, key_listener_user_data);
 }
 
-void long_press_timer_cb(lv_timer_t*) {
-    if (!held_key || long_press_sent || lv_tick_elaps(held_since) < kLongPressMs) {
+// Runs while a key is held: sends software repeats and the long press.
+void hold_timer_cb(lv_timer_t*) {
+    if (!held_key) {
         return;
     }
-    long_press_sent = true;
-    emit(held_key, KeyPhase::LongPress);
+    const uint32_t held_ms = lv_tick_elaps(held_since);
+    if (repeats(held_key)) {
+        while (held_key && held_ms >= next_repeat_ms) {
+            next_repeat_ms += kRepeatIntervalMs;
+            emit(held_key, KeyPhase::Repeat);
+        }
+    }
+    if (held_key && !long_press_sent && held_ms >= kLongPressMs) {
+        long_press_sent = true;
+        emit(held_key, KeyPhase::LongPress);
+    }
 }
 
-void ensure_long_press_timer() {
-    if (!long_press_timer) {
-        long_press_timer = lv_timer_create(long_press_timer_cb, 40, nullptr);
+void start_hold_timer() {
+    if (!hold_timer) {
+        hold_timer = lv_timer_create(hold_timer_cb, 20, nullptr);
     }
-    if (long_press_timer) {
-        lv_timer_resume(long_press_timer);
-        lv_timer_reset(long_press_timer);
+    if (hold_timer) {
+        lv_timer_resume(hold_timer);
+        lv_timer_reset(hold_timer);
     }
 }
 
@@ -274,8 +292,7 @@ void handle_evdev_event(EvdevKeyboard& keyboard, const input_event& input) {
     }
 
     if (input.value == 2) {
-        route_key_repeat(key);
-        return;
+        return;  // kernel autorepeat (if any): repeats are generated in software
     }
 
     const bool pressed = input.value == 1;
@@ -406,8 +423,9 @@ void route_key(uint32_t key, bool pressed) {
         }
         held_key = key;
         held_since = lv_tick_get();
+        next_repeat_ms = kRepeatDelayMs;
         long_press_sent = false;
-        ensure_long_press_timer();
+        start_hold_timer();
         emit(key, KeyPhase::Press);
         return;
     }
@@ -416,17 +434,11 @@ void route_key(uint32_t key, bool pressed) {
         return;
     }
     held_key = 0;
-    if (long_press_timer) {
-        lv_timer_pause(long_press_timer);
+    if (hold_timer) {
+        lv_timer_pause(hold_timer);
     }
     if (key_release_listener) {
         key_release_listener(key, key_release_listener_user_data);
-    }
-}
-
-void route_key_repeat(uint32_t key) {
-    if (repeats(key)) {
-        emit(key, KeyPhase::Repeat);
     }
 }
 

@@ -77,12 +77,12 @@ void ConfirmDialog::build() {
 
     auto* button_font = assets_.load_standard_font(12, app::StandardFontWeight::Bold);
     lv_obj_t* cancel_label = nullptr;
-    auto* cancel = make_button(panel, button_font, &cancel_label);
-    lv_obj_set_width(cancel, 100);
-    lv_obj_set_style_bg_color(cancel, lv_color_hex(kCancelColor), 0);
+    cancel_button_ = make_button(panel, button_font, &cancel_label);
+    lv_obj_set_width(cancel_button_, 100);
+    lv_obj_set_style_bg_color(cancel_button_, lv_color_hex(kCancelColor), 0);
     lv_obj_set_style_text_color(cancel_label, lv_color_hex(0xF3F3F3), 0);
     lv_label_set_text(cancel_label, "Esc: Cancel");
-    lv_obj_align(cancel, LV_ALIGN_BOTTOM_LEFT, 16, -12);
+    lv_obj_align(cancel_button_, LV_ALIGN_BOTTOM_LEFT, 16, -12);
 
     confirm_button_ = make_button(panel, button_font, &confirm_label_);
     lv_obj_set_width(confirm_button_, 106);
@@ -95,11 +95,19 @@ void ConfirmDialog::show(const std::string& prompt,
                          const std::string& subject,
                          const std::string& confirm_label,
                          bool destructive,
-                         std::function<void()> on_confirm) {
+                         std::function<void()> on_confirm,
+                         bool show_cancel) {
     if (!core_obj_) {
         build();
     }
     const auto colors = palette(view_model_.is_dark_mode());
+    if (show_cancel) {
+        lv_obj_remove_flag(cancel_button_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_align(confirm_button_, LV_ALIGN_BOTTOM_RIGHT, -16, -12);
+    } else {
+        lv_obj_add_flag(cancel_button_, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_align(confirm_button_, LV_ALIGN_BOTTOM_MID, 0, -12);
+    }
 
     lv_label_set_text(prompt_, prompt.c_str());
     lv_label_set_text(subject_, subject.c_str());

@@ -10,6 +10,7 @@
  */
 
 #include "error_text.h"
+#include "listing.h"
 #include "remote_fs.h"
 #include "worker.h"
 
@@ -66,6 +67,74 @@ void test_nt_status_from_text() {
     CHECK(nt_status_from_text("") == 0);
 }
 
+remote::Entry file(const char* name, uint64_t size, int64_t modified) {
+    return {name, false, size, modified};
+}
+remote::Entry folder(const char* name, int64_t modified = 0) {
+    return {name, true, 0, modified};
+}
+std::vector<std::string> names(const std::vector<remote::Entry>& entries) {
+    std::vector<std::string> out;
+    for (const auto& e : entries) out.push_back(e.name);
+    return out;
+}
+
+void test_sort_and_filter() {
+    using remote::SortKey;
+    const std::vector<remote::Entry> base = {
+        file("b.txt", 10, 300), folder("Zeta", 100), file("A.txt", 5000, 100),
+        folder("alpha", 500), file(".hidden", 1, 999), file("c.TXT", 10, 200),
+    };
+
+    auto entries = base;
+    remote::sort_entries(entries, SortKey::Name);
+    CHECK((names(entries) == std::vector<std::string>{"alpha", "Zeta", ".hidden", "A.txt", "b.txt", "c.TXT"}));
+
+    entries = base;
+    remote::sort_entries(entries, SortKey::Size);  // folders first (by name), then largest file first
+    CHECK((names(entries) == std::vector<std::string>{"alpha", "Zeta", "A.txt", "b.txt", "c.TXT", ".hidden"}));
+
+    entries = base;
+    remote::sort_entries(entries, SortKey::Date);  // newest first within folders and files
+    CHECK((names(entries) == std::vector<std::string>{"alpha", "Zeta", ".hidden", "b.txt", "c.TXT", "A.txt"}));
+
+    entries = base;
+    remote::filter_hidden(entries, false);
+    CHECK(entries.size() == 5);
+    entries = base;
+    remote::filter_hidden(entries, true);
+    CHECK(entries.size() == 6);
+}
+
+void test_formatting_and_paths() {
+    CHECK(remote::format_size(0) == "0 B");
+    CHECK(remote::format_size(1023) == "1023 B");
+    CHECK(remote::format_size(1024) == "1.0 KB");
+    CHECK(remote::format_size(3 * 1024 * 1024 + 512 * 1024) == "3.5 MB");
+    CHECK(remote::format_size(512ULL * 1024 * 1024) == "512 MB");
+    CHECK(remote::format_size(1288490189ULL) == "1.2 GB");
+    CHECK(remote::format_time(0).empty());
+    CHECK(remote::format_time(1700000000).size() == 16);  // "YYYY-MM-DD HH:MM", any time zone
+    CHECK(remote::format_date(1700000000).size() == 10);  // "YYYY-MM-DD"
+    CHECK(remote::format_date(0).empty());
+
+    CHECK(remote::join_path({}).empty());
+    CHECK(remote::join_path({"Movies"}) == "Movies");
+    CHECK(remote::join_path({"Movies", "Sci-Fi"}) == "Movies/Sci-Fi");
+
+    CHECK(remote::location_title("media", {}) == "media");
+    CHECK(remote::location_title("media", {"Movies"}) == "media/Movies");
+    CHECK(remote::location_title("media", {"Movies", "Sci-Fi"}) == "media/Movies/Sci-Fi");
+
+    remote::ConnectParams a;
+    a.host = "tower";
+    a.share = "media";
+    auto b = a;
+    CHECK(a == b);
+    b.share = "backup";
+    CHECK(a != b);
+}
+
 // RemoteFs that records which thread it was called on.
 class FakeFs final : public remote::RemoteFs {
 public:
@@ -78,6 +147,7 @@ public:
     bool connect(const remote::ConnectParams&, std::string&) override { return true; }
     void disconnect() override {}
     bool connected() const override { return true; }
+    bool connected_to(const remote::ConnectParams&) const override { return true; }
     bool list_dir(const std::string&, std::vector<remote::Entry>&, std::string&) override { return true; }
 };
 
@@ -187,8 +257,8 @@ void test_smb(const std::string& host) {
     CHECK(fs->list_dir("Documents", entries, error));
     CHECK(entries.size() == 150);
 
-    CHECK(fs->list_dir("Movies/Sci-Fi", entries, error));
-    CHECK(entries.empty());
+    CHECK(fs->list_dir("Movies/Sci-Fi", entries, error));  // nested path
+    CHECK(entries.size() == 1 && entries[0].name == "trailer.mkv" && entries[0].size == 2400000);
 
     CHECK(!fs->list_dir("does-not-exist", entries, error));
     CHECK(contains(error, "Not found"));
@@ -221,6 +291,8 @@ void test_smb(const std::string& host) {
 int main() {
     test_describe_error();
     test_nt_status_from_text();
+    test_sort_and_filter();
+    test_formatting_and_paths();
     test_worker_runs_jobs_off_thread_in_order();
     test_worker_survives_throwing_job();
     test_worker_destructor_does_not_wait_for_a_stuck_job();

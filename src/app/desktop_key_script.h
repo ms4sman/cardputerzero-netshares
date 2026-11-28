@@ -11,6 +11,7 @@
  * Tokens, one per step (~120 ms apart):
  *   ENTER ESC TAB STAB UP DOWN LEFT RIGHT BS DEL SPACE HELP PGUP PGDN HOME END
  *   ESCDOWN / ESCUP   press / release Esc (hold between them with WAIT)
+ *   HOLD:k / RELEASE:k  press / release key k (a name above or one character)
  *   WAIT              do nothing for one step
  *   TEXT:abc          type characters
  *   SHOT:name         save <dir>/name.png

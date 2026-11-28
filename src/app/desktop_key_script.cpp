@@ -99,6 +99,18 @@ void DesktopKeyScript::step() {
         platform::route_key(LV_KEY_ESC, false);
         return;
     }
+    if (token.rfind("HOLD:", 0) == 0 || token.rfind("RELEASE:", 0) == 0) {
+        const bool hold = token[0] == 'H';
+        const std::string name = token.substr(hold ? 5 : 8);
+        uint32_t key = named_key(name);
+        if (!key && name.size() == 1) {
+            key = static_cast<uint8_t>(name[0]);
+        }
+        if (key) {
+            platform::route_key(key, hold);
+        }
+        return;
+    }
     if (token.rfind("TEXT:", 0) == 0) {
         for (const char c : token.substr(5)) {
             tap(static_cast<uint8_t>(c));

@@ -10,6 +10,7 @@
 #include <array>
 #include <cstdio>
 #include <ctime>
+#include <string>
 
 #include "asset_manager.h"
 #include "bindings.h"
@@ -21,6 +22,14 @@ namespace view::widgets {
 namespace {
 
 constexpr uint32_t kDeviceRefreshTicks = 5;
+constexpr int32_t kTitleWidth = 164;
+
+// A title too long for the bar scrolls (like the selected file name in a
+// list), so the whole path can be read.
+void title_observer(lv_observer_t* observer, lv_subject_t* subject) {
+    const char* text = lv_subject_get_string(subject);
+    lv_label_set_text(lv_observer_get_target_obj(observer), text ? text : "");
+}
 
 const char* wifi_icon(int32_t strength_percent, bool connected) {
     if (!connected || strength_percent < 0) {
@@ -99,10 +108,14 @@ void TitleBar::build() {
     lv_obj_set_style_border_side(core_obj_, LV_BORDER_SIDE_NONE, 0);
 
     auto* title = lv_label_create(core_obj_);
-    lv_label_bind_text(title, view_model_.title_subject(), nullptr);
-    lv_label_set_long_mode(title, LV_LABEL_LONG_DOT);
-    lv_obj_set_width(title, 164);
-    lv_obj_set_style_text_font(title, assets_.load_standard_font(13, app::StandardFontWeight::Bold), 0);
+    lv_label_set_long_mode(title, LV_LABEL_LONG_SCROLL_CIRCULAR);
+    const auto* title_font = assets_.load_standard_font(13, app::StandardFontWeight::Bold);
+    // One fixed line: with automatic height a long title wraps onto a second
+    // line that doesn't fit the bar.
+    lv_obj_set_size(title, kTitleWidth, lv_font_get_line_height(title_font));
+    lv_obj_set_style_text_font(title, title_font, 0);
+    // Set (and trimmed to fit) whenever the title changes.
+    lv_subject_add_observer_obj(view_model_.title_subject(), title_observer, title, nullptr);
     lv_obj_align(title, LV_ALIGN_LEFT_MID, 8, 0);
     reactive::bind_theme(title, view_model_.dark_mode_subject(), reactive::ThemeRole::Text);
 

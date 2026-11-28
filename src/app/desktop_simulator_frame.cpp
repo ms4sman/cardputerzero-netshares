@@ -396,10 +396,7 @@ void DesktopSimulatorFrame::handle_event(const SDL_Event& event, bool& running) 
         case SDL_KEYUP: {
             const auto control = map_control_key(event.key.keysym.sym, event.key.keysym.mod);
             if (event.key.repeat) {
-                if (control != 0 && event.type == SDL_KEYDOWN) {
-                    platform::route_key_repeat(control);
-                }
-                return;
+                return;  // the input router repeats held keys itself, as on the device
             }
             if (control != 0) {
                 emit_physical_key(static_cast<int32_t>(control), event.type == SDL_KEYDOWN);

@@ -93,6 +93,10 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
    tree connect is wrongly signed), and NT status codes are read from the error text.
 3. **Servers:** server list and edit form, config storage (`0600`), connect and error messages.
 4. **Browse:** share list, folder navigation, sort, file info.
+   *Done, pending a device check:* browser with folders first, type icons, sizes; Esc/Z up (reselecting
+   the folder you left), Enter/C into folders; Tab menu (details, sort by name/size/date, show hidden,
+   refresh); servers saved with a share open straight into it; one connection reused across folders,
+   reconnecting once if the server dropped it. Sort and hidden settings last for the session.
 5. **Downloads:** single files then folders, progress, cancel, temp-file-then-rename, overwrite prompt.
 6. **Uploads:** local picker, single files then folders.
 7. **File management:** new folder, rename, delete (with confirmation; recursive delete for folders).

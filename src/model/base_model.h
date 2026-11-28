@@ -9,6 +9,7 @@
 #include "server_config.h"
 
 #include <cstddef>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -18,6 +19,13 @@ enum class AppPage {
     Servers    = 0,
     ServerEdit = 1,
     Shares     = 2,
+    Browser    = 3,
+};
+
+enum class SortOrder {
+    Name = 0,
+    Size = 1,
+    Date = 2,
 };
 
 class BaseModel {
@@ -47,6 +55,16 @@ public:
     const ServerConfig& active_server() const { return active_server_; }
     void set_active_server(ServerConfig server) { active_server_ = std::move(server); }
 
+    // The share open in the browser.
+    const std::string& active_share() const { return active_share_; }
+    void set_active_share(std::string share) { active_share_ = std::move(share); }
+
+    // Browser view options (for this session; settings come later).
+    SortOrder sort_order() const { return sort_order_; }
+    void set_sort_order(SortOrder order) { sort_order_ = order; }
+    bool show_hidden() const { return show_hidden_; }
+    void set_show_hidden(bool show) { show_hidden_ = show; }
+
 private:
     void clamp_selection();
 
@@ -56,6 +74,9 @@ private:
     std::size_t selected_server_ = 0;
     int editing_index_ = -1;
     ServerConfig active_server_;
+    std::string active_share_;
+    SortOrder sort_order_ = SortOrder::Name;
+    bool show_hidden_ = false;
 };
 
 } // namespace model

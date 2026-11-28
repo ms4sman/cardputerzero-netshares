@@ -4,7 +4,7 @@
 
 #include "shares_screen.h"
 
-#include "server_config.h"
+#include "connection.h"
 #include "theme.h"
 #include "toast.h"
 #include "ui_const.h"
@@ -12,20 +12,6 @@
 #include <utility>
 
 namespace screen {
-namespace {
-
-remote::ConnectParams connect_params(const model::ServerConfig& server) {
-    remote::ConnectParams params;
-    model::split_host_port(server.host, params.host, params.port);
-    params.share = server.share;
-    params.username = server.username;
-    params.password = server.password;
-    params.domain = server.domain;
-    params.guest = server.guest;
-    return params;
-}
-
-} // namespace
 
 SharesScreen::SharesScreen(ScreenContext context) : BaseScreen(context) {}
 
@@ -53,7 +39,7 @@ void SharesScreen::load() {
 
     // Runs on the worker thread; the completion runs on the UI thread, and
     // only if this screen still exists.
-    worker().post([params = connect_params(server), alive = alive_token(), this](remote::RemoteFs& fs) {
+    worker().post([params = connect_params(server, ""), alive = alive_token(), this](remote::RemoteFs& fs) {
         std::vector<remote::ShareInfo> shares;
         std::string error;
         const bool ok = fs.list_shares(params, shares, error);
@@ -115,7 +101,12 @@ bool SharesScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
     }
     if (key == LV_KEY_ESC) {
         if (phase == platform::KeyPhase::Press) {
-            // Leaving drops any pending result (the alive token expires).
+            // Leaving drops any pending result (the alive token expires) and
+            // closes the share connection the browser may have left open.
+            worker().post([](remote::RemoteFs& fs) -> remote::Worker::Completion {
+                fs.disconnect();
+                return nullptr;
+            });
             view_model().show_servers();
         }
         return true;
@@ -147,11 +138,10 @@ bool SharesScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
 }
 
 void SharesScreen::open_selected() {
-    if (list_->empty()) {
+    if (list_->empty() || list_->selected() >= shares_.size()) {
         return;
     }
-    // Phase 4 opens the file browser here.
-    toast().show("Browsing inside shares isn't built yet", view::widgets::ToastTone::Warning);
+    view_model().open_share(shares_[list_->selected()].name);
 }
 
 view::widgets::HelpContent SharesScreen::help() const {

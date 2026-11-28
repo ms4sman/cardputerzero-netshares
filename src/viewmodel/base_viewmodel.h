@@ -70,6 +70,15 @@ public:
     void begin_connect(std::size_t index, const std::string& password = {});
     const model::ServerConfig& active_server() const;
 
+    // Browsing
+    void open_share(const std::string& share);
+    void back_to_shares();
+    const std::string& active_share() const;
+    model::SortOrder sort_order() const;
+    void set_sort_order(model::SortOrder order);
+    bool show_hidden() const;
+    void set_show_hidden(bool show);
+
 private:
     void set_page(model::AppPage page);
     void servers_changed();
@@ -77,7 +86,8 @@ private:
     model::BaseModel model_;
     std::string store_path_;
     std::string storage_error_;
-    reactive::StringSubject<64> title_subject_;
+    static constexpr std::size_t kTitleCapacity = 256;  // bytes, including the terminator
+    reactive::StringSubject<kTitleCapacity> title_subject_;
     reactive::BoolSubject dark_mode_subject_;
     reactive::IntSubject current_page_subject_;
     reactive::IntSubject servers_revision_subject_;
