@@ -79,4 +79,5 @@ Bug reports and pull requests are welcome.
 MIT. See [LICENSE](LICENSE). Derived from the MIT-licensed
 [CardputerZero Template](https://github.com/CardputerZero/Template).
 Bundled icons are under their own license ([assets/fonts/LICENSE.txt](assets/fonts/LICENSE.txt)).
-libsmb2 is LGPL-2.1 and is linked dynamically, from Debian's `libsmb2-6` package.
+libsmb2 and libssh are LGPL-2.1 and are linked dynamically, from Debian's `libsmb2-6` and `libssh-4`
+packages.

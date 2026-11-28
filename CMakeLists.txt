@@ -453,9 +453,10 @@ target_include_directories(${PROJECT_NAME}_model
 )
 
 # ====================================================
-# Remote file access (RemoteFs, SMB backend, worker thread). No LVGL.
+# Remote file access (RemoteFs, SMB and SFTP backends, worker thread). No LVGL.
 # ====================================================
 include(cmake/libsmb2.cmake)
+include(cmake/libssh.cmake)
 find_package(Threads REQUIRED)
 
 file(GLOB_RECURSE REMOTE_SOURCES CONFIGURE_DEPENDS
@@ -477,6 +478,7 @@ target_link_libraries(${PROJECT_NAME}_remote
         Threads::Threads
     PRIVATE
         netshares_smb2
+        netshares_ssh
 )
 
 # ====================================================
@@ -688,6 +690,11 @@ if(USE_DESKTOP)
     add_executable(netshares-smbcheck tools/smbcheck.cpp)
     target_link_libraries(netshares-smbcheck PRIVATE ${PROJECT_NAME}_remote)
 endif()
+
+# SFTP check and speed test against a real server, built for the device too (not packaged):
+#   netshares-sftpcheck [--ciphers ...] [--windows ...] <host[:port]> <user> [path]
+add_executable(netshares-sftpcheck tools/sftpcheck.cpp)
+target_link_libraries(netshares-sftpcheck PRIVATE ${PROJECT_NAME}_remote)
 
 # Package deb
 include(cmake/cm0-package.cmake)

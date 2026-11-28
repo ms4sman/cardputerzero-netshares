@@ -19,18 +19,30 @@
 
 namespace remote {
 
+enum class Protocol {
+    Smb,
+    Sftp,
+};
+
 struct ConnectParams {
+    Protocol protocol = Protocol::Smb;
     std::string host;       // name or IP
     uint16_t port = 445;
-    std::string share;      // empty: server only (e.g. to list shares)
+    // SMB: the share; empty means server only (e.g. to list shares).
+    // SFTP: the folder browsing starts in; empty means the user's home.
+    std::string share;
     std::string username;
     std::string password;
-    std::string domain;
-    bool guest = false;
+    std::string domain;     // SMB only
+    bool guest = false;     // SMB only
+    // SFTP: the server's expected host key, as "SHA256:<base64>". Connecting
+    // fails unless the server's key matches.
+    std::string host_key;
 
     bool operator==(const ConnectParams& other) const {
-        return host == other.host && port == other.port && share == other.share && username == other.username &&
-               password == other.password && domain == other.domain && guest == other.guest;
+        return protocol == other.protocol && host == other.host && port == other.port && share == other.share &&
+               username == other.username && password == other.password && domain == other.domain &&
+               guest == other.guest && host_key == other.host_key;
     }
     bool operator!=(const ConnectParams& other) const { return !(*this == other); }
 };
@@ -114,5 +126,14 @@ public:
 };
 
 std::unique_ptr<RemoteFs> make_smb_fs();
+
+struct SftpOptions {
+    // OpenSSH cipher list in order of preference; empty for the built-in order.
+    std::string ciphers;
+    // Read requests kept in flight while downloading. 1 = one at a time.
+    std::size_t read_ahead = 16;
+};
+
+std::unique_ptr<RemoteFs> make_sftp_fs(const SftpOptions& options = {});
 
 } // namespace remote
