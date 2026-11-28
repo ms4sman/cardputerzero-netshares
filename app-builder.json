@@ -1,0 +1,31 @@
+{
+  "app_name": "NetShares",
+  "package_name": "netshares",
+  "version": "0.1.0",
+  "description": "Browse and transfer files on SMB network shares",
+
+  "store": {
+    "summary": "Browse your NAS and SMB shares, then download or upload files",
+    "description": "NetShares connects the CardputerZero to SMB file shares on a NAS, Unraid or TrueNAS server, or a Windows or macOS computer. Save your servers, browse shares and folders, download files and whole folders to the device, upload files from the device, and create, rename or delete files on the share. Supports SMB 2 and 3, including encrypted SMB 3 connections, with a user login or guest access. Runs entirely as your user: nothing is mounted and no root access is needed.",
+    "categories": ["System Tools"],
+    "screenshots": [
+      "screenshot/servers.png",
+      "screenshot/browse.png",
+      "screenshot/transfer.png"
+    ],
+    "icon": "assets/images/netshares.png",
+    "license": "MIT",
+    "source_repo": "TODO: https://github.com/<github-login>/<repo>",
+    "author": { "github": "TODO-github-login", "display_name": "TODO: display name" },
+    "share_code": "TODO",
+    "permissions": {
+      "camera": false,
+      "microphone": false,
+      "imu": false,
+      "network": true,
+      "additional_hardware": false,
+      "background_service": false,
+      "external_display": false
+    }
+  }
+}

@@ -1,0 +1,5 @@
+# Linux-targeted project edited on Windows: keep LF everywhere so scripts run in WSL.
+* text=auto eol=lf
+*.png binary
+*.ttf binary
+*.wav binary
