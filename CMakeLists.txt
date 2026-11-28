@@ -13,6 +13,12 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
 
+# Keep the build machine's paths (and so the builder's username) out of the
+# binary: __FILE__ in log and assert messages becomes relative to the repo.
+if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
+    add_compile_options("-ffile-prefix-map=${CMAKE_SOURCE_DIR}/=")
+endif()
+
 # CMake configure options
 
 # USE_DESKTOP: whether to build desktop emulator, useful when you want preview with LVGL simulator
@@ -447,6 +453,33 @@ target_include_directories(${PROJECT_NAME}_model
 )
 
 # ====================================================
+# Remote file access (RemoteFs, SMB backend, worker thread). No LVGL.
+# ====================================================
+include(cmake/libsmb2.cmake)
+find_package(Threads REQUIRED)
+
+file(GLOB_RECURSE REMOTE_SOURCES CONFIGURE_DEPENDS
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/remote/*.cpp"
+)
+
+add_library(${PROJECT_NAME}_remote
+    STATIC
+    ${REMOTE_SOURCES}
+)
+
+target_include_directories(${PROJECT_NAME}_remote
+    PUBLIC
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/remote"
+)
+
+target_link_libraries(${PROJECT_NAME}_remote
+    PUBLIC
+        Threads::Threads
+    PRIVATE
+        netshares_smb2
+)
+
+# ====================================================
 # View sources
 # ====================================================
 file(GLOB_RECURSE REACTIVE_SOURCES CONFIGURE_DEPENDS
@@ -496,6 +529,7 @@ target_include_directories(${PROJECT_NAME}_view
 
 target_link_libraries(${PROJECT_NAME}_view
     PUBLIC
+        ${PROJECT_NAME}_remote
         lvgl
         ${PROJECT_NAME}_reactive
         ${PROJECT_NAME}_platform
@@ -585,11 +619,17 @@ target_compile_definitions(${PROJECT_NAME}_core
         APP_NAME="${APP_NAME}"
         APP_CONFIG_FILE="${APP_CONFIG_FILE}"
         APP_CMAKE_ASSETS_ROOT="${APP_ASSETS_ROOT}"
-        APP_SOURCE_ASSETS_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/assets"
         APP_FRAMEBUFFER_DEVICE="${APP_FRAMEBUFFER_DEVICE}"
         APP_DRM_DEVICE="${APP_DRM_DEVICE}"
         APP_DRM_CONNECTOR_ID=${APP_DRM_CONNECTOR_ID}
 )
+
+# Desktop builds read assets straight from the checkout. Device builds use
+# the installed copy, so the build path stays out of the package.
+if(USE_DESKTOP)
+    target_compile_definitions(${PROJECT_NAME}_core
+        PUBLIC APP_SOURCE_ASSETS_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+endif()
 
 target_link_libraries(${PROJECT_NAME}_core
     PUBLIC
@@ -638,6 +678,15 @@ if(USE_DESKTOP)
     add_executable(${PROJECT_NAME}_model_tests tests/model_tests.cpp)
     target_link_libraries(${PROJECT_NAME}_model_tests PRIVATE ${PROJECT_NAME}_model)
     add_test(NAME model_tests COMMAND ${PROJECT_NAME}_model_tests)
+
+    add_executable(${PROJECT_NAME}_remote_tests tests/remote_tests.cpp)
+    target_link_libraries(${PROJECT_NAME}_remote_tests PRIVATE ${PROJECT_NAME}_remote)
+    add_test(NAME remote_tests COMMAND ${PROJECT_NAME}_remote_tests)
+
+    # Manual check against a real server (not run by ctest):
+    #   netshares-smbcheck <host> [share] [user] [password]
+    add_executable(netshares-smbcheck tools/smbcheck.cpp)
+    target_link_libraries(netshares-smbcheck PRIVATE ${PROJECT_NAME}_remote)
 endif()
 
 # Package deb

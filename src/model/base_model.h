@@ -9,6 +9,7 @@
 #include "server_config.h"
 
 #include <cstddef>
+#include <utility>
 #include <vector>
 
 namespace model {
@@ -16,6 +17,7 @@ namespace model {
 enum class AppPage {
     Servers    = 0,
     ServerEdit = 1,
+    Shares     = 2,
 };
 
 class BaseModel {
@@ -40,6 +42,11 @@ public:
     int editing_index() const { return editing_index_; }
     void set_editing_index(int index) { editing_index_ = index; }
 
+    // The server being browsed, with the password to use (which may have
+    // been typed in for this session rather than saved).
+    const ServerConfig& active_server() const { return active_server_; }
+    void set_active_server(ServerConfig server) { active_server_ = std::move(server); }
+
 private:
     void clamp_selection();
 
@@ -48,6 +55,7 @@ private:
     std::vector<ServerConfig> servers_;
     std::size_t selected_server_ = 0;
     int editing_index_ = -1;
+    ServerConfig active_server_;
 };
 
 } // namespace model

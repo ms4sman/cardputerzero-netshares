@@ -125,6 +125,9 @@ void ListView::build() {
     lv_label_set_text(empty_title_, "Nothing here");
 
     empty_subtitle_ = lv_label_create(empty_box_);
+    lv_obj_set_width(empty_subtitle_, width_ - 32);  // error messages can be long: wrap them
+    lv_label_set_long_mode(empty_subtitle_, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(empty_subtitle_, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_style_text_font(empty_subtitle_, assets_.load_standard_font(12), 0);
     lv_obj_set_style_text_color(empty_subtitle_, colors.text_disabled, 0);
     lv_label_set_text(empty_subtitle_, "");

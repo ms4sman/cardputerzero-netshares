@@ -35,6 +35,8 @@ uint32_t named_key(const std::string& token) {
     if (token == "HELP") return platform::kKeyHelp;
     if (token == "PGUP") return platform::kKeyPageUp;
     if (token == "PGDN") return platform::kKeyPageDown;
+    if (token == "HOME") return LV_KEY_HOME;
+    if (token == "END") return LV_KEY_END;
     return 0;
 }
 

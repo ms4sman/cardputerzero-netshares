@@ -13,7 +13,9 @@
 #include "help_popup.h"
 #include "key_bar.h"
 #include "keys.h"
+#include "text_prompt.h"
 #include "titlebar.h"
+#include "worker.h"
 
 #include "lvgl.h"
 
@@ -34,6 +36,7 @@ struct ScreenContext {
     viewmodel::BaseViewModel& view_model;
     app::AssetManager& assets;
     view::widgets::Toast& toast;
+    remote::Worker& worker;
 };
 
 class BaseScreen {
@@ -72,12 +75,26 @@ protected:
                  bool destructive,
                  std::function<void()> on_confirm);
 
+    // Asks for one line of text, e.g. a password.
+    void ask_text(const std::string& prompt, bool password, std::function<void(const std::string&)> on_submit);
+
+    remote::Worker& worker();
+
+    // Expires when this screen is destroyed. Worker completions capture it
+    // and do nothing if it has expired:
+    //   worker().post([..., alive = alive_token()](auto& fs) {
+    //       ...; return [this, alive, ...] { if (alive.expired()) return; ... };
+    //   });
+    std::weak_ptr<void> alive_token() const { return alive_; }
+
 private:
     ScreenContext context_;
+    std::shared_ptr<void> alive_ = std::make_shared<int>(0);
     lv_obj_t* root_{nullptr};
     std::unique_ptr<view::widgets::TitleBar> title_bar_;
     std::unique_ptr<view::widgets::KeyBar> key_bar_;
     std::unique_ptr<view::widgets::ConfirmDialog> dialog_;
+    std::unique_ptr<view::widgets::TextPrompt> prompt_;
 };
 
 } // namespace screen

@@ -46,7 +46,28 @@ ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
 ```
 
 They cover the model layer (validation, host:port parsing, saving and loading servers,
-file permissions) and need no display.
+file permissions) and the remote layer (error messages, the worker thread), and need no display.
+
+### SMB tests against a local Samba server
+
+Set up a throwaway Samba server once (it adds two test shares and a test user with a dummy
+password to the machine's Samba config):
+
+```shell
+sudo scripts/test-samba-setup.sh
+```
+
+Then run the tests with the live SMB checks included:
+
+```shell
+NETSHARES_TEST_SMB_HOST=localhost ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
+```
+
+To check a real server from the command line without the UI:
+
+```shell
+NETSHARES_PASSWORD='...' ./build/linux-x86-64/Debug/netshares-smbcheck <host> [share] [user]
+```
 
 ### Scripted UI runs
 

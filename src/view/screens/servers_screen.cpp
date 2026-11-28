@@ -106,8 +106,14 @@ void ServersScreen::connect_selected() {
     if (list_->empty()) {
         return;
     }
-    // Phase 2 adds the SMB connection.
-    toast().show("Connecting isn't built yet", view::widgets::ToastTone::Warning);
+    const std::size_t index = list_->selected();
+    if (!view_model().needs_password(index)) {
+        view_model().begin_connect(index);
+        return;
+    }
+    const auto& server = view_model().servers()[index];
+    ask_text("Password for " + server.username + " on " + server.display_name(), true,
+             [this, index](const std::string& password) { view_model().begin_connect(index, password); });
 }
 
 void ServersScreen::confirm_delete_selected() {

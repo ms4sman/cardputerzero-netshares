@@ -14,7 +14,9 @@ namespace screen {
 BaseScreen::BaseScreen(ScreenContext context) : context_(context) {}
 
 BaseScreen::~BaseScreen() {
-    // Widgets first: they delete their own LVGL objects, then the root goes.
+    alive_.reset();  // expire pending worker completions first
+    // Widgets next: they delete their own LVGL objects, then the root goes.
+    prompt_.reset();
     dialog_.reset();
     key_bar_.reset();
     title_bar_.reset();
@@ -51,6 +53,8 @@ void BaseScreen::init() {
     // Last, so it sits above everything else on the screen.
     dialog_ = std::make_unique<view::widgets::ConfirmDialog>(root_, context_.view_model, context_.assets);
     dialog_->build();
+    prompt_ = std::make_unique<view::widgets::TextPrompt>(root_, context_.view_model, context_.assets);
+    prompt_->build();
 }
 
 lv_obj_t* BaseScreen::root() const {
@@ -58,6 +62,12 @@ lv_obj_t* BaseScreen::root() const {
 }
 
 bool BaseScreen::dispatch_key(uint32_t key, platform::KeyPhase phase) {
+    if (prompt_ && prompt_->visible()) {
+        if (phase != platform::KeyPhase::LongPress) {
+            prompt_->handle_key(key);
+        }
+        return true;
+    }
     if (dialog_ && dialog_->visible()) {
         if (phase == platform::KeyPhase::Press) {
             dialog_->handle_key(key);
@@ -80,5 +90,14 @@ void BaseScreen::confirm(const std::string& prompt,
     context_.toast.hide();
     dialog_->show(prompt, subject, confirm_label, destructive, std::move(on_confirm));
 }
+
+void BaseScreen::ask_text(const std::string& prompt,
+                          bool password,
+                          std::function<void(const std::string&)> on_submit) {
+    context_.toast.hide();
+    prompt_->show(prompt, password, std::move(on_submit));
+}
+
+remote::Worker& BaseScreen::worker() { return context_.worker; }
 
 } // namespace screen

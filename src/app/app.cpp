@@ -330,7 +330,15 @@ int Application::run() {
         LOG_INFO("loaded {} servers from {}", view_model.servers().size(), server_store);
     }
 
-    ScreenManager screen_manager(screen::ScreenContext{view_model, assets, toast});
+    // All network I/O runs on this worker's thread; its results are applied
+    // on the UI thread by the pump timer.
+    remote::Worker worker(remote::make_smb_fs());
+    lv_timer_t* worker_pump = lv_timer_create(
+        [](lv_timer_t* timer) { static_cast<remote::Worker*>(lv_timer_get_user_data(timer))->pump(); },
+        20,
+        &worker);
+
+    ScreenManager screen_manager(screen::ScreenContext{view_model, assets, toast, worker});
     screen_manager.start();
     KeyDispatcher key_dispatcher(view_model, screen_manager, toast, help);
 #if USE_DESKTOP
@@ -358,6 +366,7 @@ int Application::run() {
         lv_delay_ms(5);
     }
 
+    lv_timer_delete(worker_pump);
     if (quit_observer) {
         lv_observer_remove(quit_observer);
     }

@@ -43,6 +43,7 @@ model::AppPage BaseViewModel::current_page() const {
 }
 
 void BaseViewModel::show_servers() {
+    model_.set_active_server({});  // drop any password typed in for the session
     set_page(model::AppPage::Servers);
 }
 
@@ -134,6 +135,30 @@ std::string BaseViewModel::save_server(const model::ServerConfig& server) {
 void BaseViewModel::delete_server(std::size_t index) {
     model_.remove_server(index);
     servers_changed();
+}
+
+bool BaseViewModel::needs_password(std::size_t index) const {
+    if (index >= model_.servers().size()) {
+        return false;
+    }
+    const auto& server = model_.servers()[index];
+    return !server.guest && !server.remember_password;
+}
+
+void BaseViewModel::begin_connect(std::size_t index, const std::string& password) {
+    if (index >= model_.servers().size()) {
+        return;
+    }
+    model::ServerConfig server = model_.servers()[index];
+    if (!password.empty()) {
+        server.password = password;
+    }
+    model_.set_active_server(std::move(server));
+    set_page(model::AppPage::Shares);
+}
+
+const model::ServerConfig& BaseViewModel::active_server() const {
+    return model_.active_server();
 }
 
 void BaseViewModel::set_page(model::AppPage page) {

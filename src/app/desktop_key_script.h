@@ -9,7 +9,7 @@
  *   NETSHARES_TEST_SHOTS=/tmp/shots        (default: current directory)
  *
  * Tokens, one per step (~120 ms apart):
- *   ENTER ESC TAB STAB UP DOWN LEFT RIGHT BS DEL SPACE HELP PGUP PGDN
+ *   ENTER ESC TAB STAB UP DOWN LEFT RIGHT BS DEL SPACE HELP PGUP PGDN HOME END
  *   ESCDOWN / ESCUP   press / release Esc (hold between them with WAIT)
  *   WAIT              do nothing for one step
  *   TEXT:abc          type characters

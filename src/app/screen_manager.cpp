@@ -6,6 +6,7 @@
 
 #include "server_edit_screen.h"
 #include "servers_screen.h"
+#include "shares_screen.h"
 
 namespace app {
 namespace {
@@ -28,6 +29,8 @@ std::unique_ptr<screen::BaseScreen> make_screen(model::AppPage page, screen::Scr
     switch (page) {
         case model::AppPage::ServerEdit:
             return std::make_unique<screen::ServerEditScreen>(context);
+        case model::AppPage::Shares:
+            return std::make_unique<screen::SharesScreen>(context);
         case model::AppPage::Servers:
         default:
             return std::make_unique<screen::ServersScreen>(context);

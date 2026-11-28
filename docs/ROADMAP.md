@@ -87,6 +87,10 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
    *Saving servers to disk (from phase 3) was pulled forward:* `~/.config/netshares/servers.conf`,
    mode 0600 in a 0700 folder, written atomically, with a per-server "Remember password" option.
 2. **SMB core:** build libsmb2 (desktop and cross); `RemoteFs` and the SMB backend; worker thread; a test command-line tool against a local Samba server.
+   *Done, pending a device check:* plus Connect in the UI (share list, error messages, Retry, a
+   password prompt when it isn't remembered). libsmb2 6.2 quirks handled: NTLM is requested
+   explicitly (Debian's build tries Kerberos first), guest sessions use SMB 3.0.2 (a 3.1.1 guest
+   tree connect is wrongly signed), and NT status codes are read from the error text.
 3. **Servers:** server list and edit form, config storage (`0600`), connect and error messages.
 4. **Browse:** share list, folder navigation, sort, file info.
 5. **Downloads:** single files then folders, progress, cancel, temp-file-then-rename, overwrite prompt.
