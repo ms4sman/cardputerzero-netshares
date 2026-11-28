@@ -13,7 +13,7 @@ with the basic file operations anyone would expect. It doesn't need to be fancy.
 | SMB implementation | libsmb2, in user space | Apps must not run as root, which rules out `mount -t cifs`. libsmb2 is small, supports SMB 2/3 including SMB 3 encryption, and can list shares. |
 | libsmb2 delivery | `Depends: libsmb2-6` (Debian 13 main, version 6.2) | Installed automatically by apt; nothing bundled. LGPL-2.1, linked dynamically. Cross builds fetch the arm64 packages from Debian with pinned SHA-256. |
 | Protocol scope | SMB only for v1, behind a `RemoteFs` interface | SFTP, WebDAV, NFS and FTP/FTPS are planned as later backends, added without touching the UI. |
-| Name | NetShares / `netshares` (provisional) | Generic, so it doesn't lock the app to SMB. The package name and share code are **permanent after the first publish**. |
+| Name | NetShares / `netshares`, share code `NSHR` | Generic, so it doesn't lock the app to SMB. The package name and share code are **permanent after the first publish**. |
 | Downloads go to | `~/Downloads/NetShares/` | `~/Downloads` is what other store apps (ZeroSend) use. A setting to change it is planned. |
 | Servers | `~/.config/netshares/servers.conf` (store guideline), mode `0600` in a `0700` folder | Remembered passwords are plain text, protected by the file permissions; per-server "Remember password" can turn that off. |
 | Background running | None (`background_service: false`) | Transfers stop when the app closes; partial files are removed on cancel or error. |
@@ -103,8 +103,8 @@ All built and confirmed on a CardputerZero (Gh0st) against an Unraid server, unl
    and cancel. Also fixed: the main loop busy-waited (a core at ~97% even when idle; now ~1%).
 6. **Uploads:** picker over the home folder; server free-space check; safe replace.
 7. **File management:** new folder, rename, delete (folders recursively), names checked against SMB's rules.
-8. **Store release:** icon done. Still to do: final name and share code, 320×170 screenshots, the
-   remaining `app-builder.json` and maintainer fields, a test on the stock OS, the demo video, `czdev publish`.
+8. **Store release:** icon, name, share code and store metadata done. Still to do: 320×170 screenshots,
+   version 1.0.0, a test on the stock OS, the demo video, `czdev publish`.
 
 Guest access is tested against a local Samba server but not yet against Unraid.
 
@@ -117,7 +117,3 @@ Guest access is tested against a local Samba server but not yet against Unraid.
 - Selecting several files at once; resuming transfers; a transfer queue.
 - USB drives in the upload picker (the SD card is the root file system; a stick mounts elsewhere).
 - Text and image preview.
-
-## Open questions
-
-- Final app name, package name and share code (all permanent after the first publish).

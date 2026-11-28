@@ -17,7 +17,7 @@
     "license": "MIT",
     "source_repo": "https://github.com/ms4sman/cardputerzero-netshares",
     "author": { "github": "ms4sman", "display_name": "ms4sman" },
-    "share_code": "TODO",
+    "share_code": "NSHR",
     "permissions": {
       "camera": false,
       "microphone": false,
