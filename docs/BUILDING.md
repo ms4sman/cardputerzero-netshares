@@ -84,6 +84,18 @@ NETSHARES_TEST_KEYS="SHOT:empty 5 WAIT WAIT TEXT:tower TAB TEXT:media SHOT:form 
 
 The token list is documented in `src/app/desktop_key_script.h`.
 
+`NETSHARES_TEST_THROTTLE_KBPS=4500` caps file transfer speed in desktop builds (to roughly the
+CardputerZero's Wi-Fi), so progress can be seen against a fast local server.
+
+### Store screenshots
+
+```shell
+sudo scripts/demo-share-setup.sh      # once: a guest share "media" with demo content
+tools/store-screenshots.sh            # writes screenshot/*.png (320x170)
+```
+
+They use demo servers and files only. Regenerate them when the UI changes.
+
 **No window in WSL?** If WSL runs systemd (Debian does by default), it can hide WSLg's display
 sockets: the app starts, but nothing appears. Point it at WSLg's own socket folder:
 

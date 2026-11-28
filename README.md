@@ -3,6 +3,9 @@
 Browse SMB network shares from an M5Stack CardputerZero, and move files between them and the device,
 without pulling the SD card or going through a phone.
 
+![Server list](screenshot/servers.png) ![Browsing a share](screenshot/browse.png)
+![Downloading a folder](screenshot/transfer.png) ![Choosing files to upload](screenshot/upload.png)
+
 ## Heads up: this is vibe coded
 
 To be upfront: as of now, NetShares is almost entirely vibe coded, built with an AI coding assistant

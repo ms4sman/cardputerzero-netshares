@@ -29,6 +29,7 @@
 #if USE_DESKTOP
 #include "desktop_key_script.h"
 #include "desktop_simulator_frame.h"
+#include "desktop_throttle.h"
 #endif
 
 #if !USE_DESKTOP
@@ -335,7 +336,11 @@ int Application::run() {
 
     // All network I/O runs on this worker's thread; its results are applied
     // on the UI thread by the pump timer.
+#if USE_DESKTOP
+    remote::Worker worker(maybe_throttle(remote::make_smb_fs()));  // NETSHARES_TEST_THROTTLE_KBPS
+#else
     remote::Worker worker(remote::make_smb_fs());
+#endif
     lv_timer_t* worker_pump = lv_timer_create(
         [](lv_timer_t* timer) { static_cast<remote::Worker*>(lv_timer_get_user_data(timer))->pump(); },
         20,
