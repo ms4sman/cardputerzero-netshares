@@ -13,7 +13,7 @@
       "screenshot/browse.png",
       "screenshot/transfer.png"
     ],
-    "icon": "assets/images/netshares.png",
+    "icon": "assets/store/icon.png",
     "license": "MIT",
     "source_repo": "TODO: https://github.com/<github-login>/<repo>",
     "author": { "github": "TODO-github-login", "display_name": "TODO: display name" },

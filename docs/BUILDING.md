@@ -135,6 +135,17 @@ REMOTE_USER=<user> REMOTE_HOST=<device-ip> ./deploy.sh
 sudo apt install --no-install-recommends ./netshares_<version>-1_arm64.deb
 ```
 
+## Icon
+
+The launcher and store icons are generated from the bundled Phosphor icon font:
+
+```shell
+python3 tools/make_icon.py   # needs Pillow (pip install pillow)
+```
+
+It writes `assets/images/netshares*.png` (launcher, 100 and 80 px) and `assets/store/icon.png`
+(store, 256 px). Change the design in the script rather than editing the PNGs.
+
 ## Before publishing
 
 1. Replace every `TODO` in `app-builder.json` and `APP_MAINTAINER` in `cmake/cm0-package.cmake`.
