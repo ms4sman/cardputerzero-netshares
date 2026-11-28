@@ -103,8 +103,8 @@ All built and confirmed on a CardputerZero (Gh0st) against an Unraid server, unl
    and cancel. Also fixed: the main loop busy-waited (a core at ~97% even when idle; now ~1%).
 6. **Uploads:** picker over the home folder; server free-space check; safe replace.
 7. **File management:** new folder, rename, delete (folders recursively), names checked against SMB's rules.
-8. **Store release:** icon, name, share code and store metadata done. Still to do: 320×170 screenshots,
-   version 1.0.0, a test on the stock OS, the demo video, `czdev publish`.
+8. **Store release:** icon, name, share code, store metadata, screenshots, CI and version 1.0.0 done; the
+   Template's validator passes. Still to do: a test on the stock OS, the demo video, `czdev publish`.
 
 Guest access is tested against a local Samba server but not yet against Unraid.
 

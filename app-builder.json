@@ -1,7 +1,7 @@
 {
   "app_name": "NetShares",
   "package_name": "netshares",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Browse and transfer files on SMB network shares",
   "store": {
     "summary": "Browse your NAS and SMB shares, then download or upload files",
