@@ -19,18 +19,23 @@ Design, phases and key layout: [docs/ROADMAP.md](docs/ROADMAP.md). Builds: [docs
 
 ## UI rules (store key specification + official Files app)
 
-- 320×170 screen; the top 20 px are the system status bar.
+- 320×170 screen. The app draws everything, including its 22 px title bar (title, Wi-Fi, battery, clock).
 - Bottom key bar for keys `4` to `8`: 22×22 icons centred at x = 49/105/161/217/273, y = 153.
   Forms use a text hint bar ("Tab Next  Enter Save  Esc Cancel") instead.
 - Outside text entry, `F`/`X`/`Z`/`C` act as Up/Down/Left/Right without fn, so don't bind those letters to anything else in lists.
 - Short `Esc` = back or cancel. A long `Esc` is the system's (quit to HOME): the app can be killed at any time.
 - `Fn`+`H` toggles help. `Fn`+`J` is the system screenshot.
-- Fonts: DejaVu Sans (UI), JetBrains Mono (aligned numbers), at least 12 px, Regular or heavier.
+- Fonts: DejaVu Sans (UI) and DejaVu Sans Mono (sizes), at least 12 px, Regular or heavier. JetBrains Mono,
+  which the guidelines also mention, isn't installed on the device.
+- Labels need a fixed one-line height: with automatic height LVGL wraps long text instead of cutting it.
 - Everything must work keyboard-only.
 
 ## Engineering rules
 
-- No blocking network or large disk I/O on the LVGL thread. Use the transfer/worker thread and post results back.
+- No blocking network or large disk I/O on the LVGL thread. Use `remote::Worker` and post results back.
+- The main loop must sleep between frames (the device build sets `lv_delay_set_cb`); LVGL's default
+  `lv_delay_ms` busy-waits, which kept a core at ~97% even when idle.
+- The CardputerZero keyboard driver has no autorepeat: held keys repeat in software (`platform/linux_input.cpp`).
 - Transfers write to a temporary name and rename on success; clean up partial files on cancel, error or exit.
 - UI code depends only on the `RemoteFs` interface, never on libsmb2 directly.
   Network calls go through `remote::Worker`; completions check the screen's `alive_token()`.
@@ -49,7 +54,8 @@ Design, phases and key layout: [docs/ROADMAP.md](docs/ROADMAP.md). Builds: [docs
 
 ## Environment
 
-- Builds run on Linux (WSL Debian on Windows); see docs/BUILDING.md.
+- Builds run on Linux (WSL Debian on Windows); see docs/BUILDING.md. Packages for testing on a device are
+  built with `-DNETSHARES_DEV_BUILD=ON`, or apt may skip installing them as "already the newest version".
 - Machine-specific notes belong in `CLAUDE.local.md` (git-ignored), not here.
 - `docs/reference/` holds local copies of the cardputer.cc developer docs (key spec, development guidelines,
   submission guide). It is git-ignored and must never be committed: it isn't ours to redistribute.

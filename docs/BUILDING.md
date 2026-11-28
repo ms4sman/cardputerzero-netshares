@@ -46,12 +46,13 @@ ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
 ```
 
 They cover the model layer (validation, host:port parsing, saving and loading servers,
-file permissions) and the remote layer (error messages, the worker thread), and need no display.
+file permissions) and the remote layer (error messages, sorting and names, the worker thread, and
+the download, upload, rename and delete engines against an in-memory server), and need no display.
 
 ### SMB tests against a local Samba server
 
-Set up a throwaway Samba server once (it adds two test shares and a test user with a dummy
-password to the machine's Samba config):
+Set up a throwaway Samba server once (it adds three test shares, one of them requiring SMB 3
+encryption, and a test user with a dummy password to the machine's Samba config):
 
 ```shell
 sudo scripts/test-samba-setup.sh
@@ -71,14 +72,12 @@ NETSHARES_PASSWORD='...' ./build/linux-x86-64/Debug/netshares-smbcheck <host> [s
 
 ### Scripted UI runs
 
-Set `XDG_CONFIG_HOME` to a scratch folder for these, so test runs don't touch your real
-saved servers.
-
 Desktop builds can play a key sequence and save screenshots of exactly what is on screen,
-for checking UI flows and making store screenshots:
+for checking UI flows and making store screenshots. Point `XDG_CONFIG_HOME` at a scratch folder so
+test runs don't touch your real saved servers (and `HOME`, if the run downloads or uploads):
 
 ```shell
-NETSHARES_TEST_SHOTS=/tmp/shots \
+XDG_CONFIG_HOME=/tmp/ns-config NETSHARES_TEST_SHOTS=/tmp/shots \
 NETSHARES_TEST_KEYS="SHOT:empty 5 WAIT WAIT TEXT:tower TAB TEXT:media SHOT:form ENTER WAIT SHOT:list QUIT" \
   ./build/linux-x86-64/Debug/netshares
 ```
