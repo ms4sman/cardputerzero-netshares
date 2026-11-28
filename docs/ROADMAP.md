@@ -11,7 +11,7 @@ with the basic file operations anyone would expect. It doesn't need to be fancy.
 | --- | --- | --- |
 | Base | CardputerZero Template (C++17, LVGL 9.5, CMake) | Official starting point; matches the store's packaging checks and the look of the official apps. |
 | SMB implementation | libsmb2, in user space | Apps must not run as root, which rules out `mount -t cifs`. libsmb2 is small, supports SMB 2/3 including SMB 3 encryption, and can list shares. |
-| libsmb2 delivery | apt dependency if the device repos have it, otherwise bundle the `.so` | To be settled by checking the device (`apt-cache policy libsmb2-4`). LGPL-2.1, so link dynamically. |
+| libsmb2 delivery | `Depends: libsmb2-6` (Debian 13 main, version 6.2) | Confirmed on a device on 2026-11-27. Installed automatically by apt; nothing bundled. LGPL-2.1, linked dynamically. The cross build needs the arm64 headers and `.so` in the BSP sysroot. |
 | Protocol scope | SMB only for v1, behind a `RemoteFs` interface | SFTP, WebDAV, NFS and FTP/FTPS are planned as later backends, added without touching the UI. |
 | Name | NetShares / `netshares` (provisional) | Generic, so it doesn't lock the app to SMB. The package name and share code are **permanent after the first publish**. |
 | Downloads go to | `~/Downloads/NetShares/` by default, changeable | `~/Downloads` is what other store apps (ZeroSend) use. |
@@ -95,7 +95,6 @@ selecting several files at once, text and image preview.
 
 ## Open questions
 
-- Does the device's apt repo carry libsmb2 (`libsmb2-4`)? This decides depend versus bundle.
 - Final app name, package name and share code (all permanent after the first publish).
 - GitHub owner and repository, for `source_repo` and `author`.
-- Where the SD card's user-visible storage is mounted, if not under `$HOME`.
+- USB drives: the SD card is the root file system (so `$HOME` is on it), but a USB stick would mount elsewhere. Worth offering in the local picker later.

@@ -14,7 +14,8 @@ wsl --install -d Debian
 sudo apt update
 sudo apt install -y build-essential cmake ninja-build git \
   libpng-dev libjpeg-dev libfmt-dev libsdl2-dev libfreetype-dev zlib1g-dev \
-  crossbuild-essential-arm64 dpkg-dev
+  crossbuild-essential-arm64 dpkg-dev libsmb2-dev \
+  samba smbclient   # a local SMB server for testing
 cmake --version   # must be 3.31 or newer
 ```
 
@@ -35,6 +36,24 @@ cmake --build --preset linux-x86-64-dbg
 ```
 
 On the desktop, keys `4` to `8`, `Esc`, arrows and `H` (help) behave as on the device.
+
+**No window in WSL?** If WSL runs systemd (Debian does by default), it can hide WSLg's display
+sockets: the app starts, but nothing appears. Point it at WSLg's own socket folder:
+
+```shell
+XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir WAYLAND_DISPLAY=wayland-0 SDL_VIDEODRIVER=wayland \
+  ./build/linux-x86-64/Debug/netshares
+```
+
+## Working from a Windows checkout
+
+Building under `/mnt/c` is slow. Mirror the checkout into the Linux filesystem and build there:
+
+```shell
+scripts/sync-to-wsl.sh /mnt/c/path/to/repo   # copies to ~/src/netshares, keeps build/ between syncs
+```
+
+Edit files only in the Windows copy; each sync replaces the mirror's sources.
 
 ## Device build and package
 
