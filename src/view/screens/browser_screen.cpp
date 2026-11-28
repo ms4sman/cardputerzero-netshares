@@ -5,15 +5,18 @@
 #include "browser_screen.h"
 
 #include "connection.h"
+#include "download.h"
 #include "listing.h"
 #include "theme.h"
 #include "toast.h"
 #include "ui_const.h"
+#include "upload.h"
 
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <utility>
 
 namespace screen {
@@ -61,12 +64,32 @@ remote::SortKey sort_key(model::SortOrder order) {
     }
 }
 
+std::string home_directory() {
+    const char* home = std::getenv("HOME");
+    return home && *home ? home : "/";
+}
+
+// "~/Downloads/NetShares" for messages.
+std::string display_path(const std::string& path) {
+    const std::string home = home_directory();
+    if (home != "/" && path.rfind(home, 0) == 0) {
+        return "~" + path.substr(home.size());
+    }
+    return path;
+}
+
+// "37 files, 1.2 GB" or just "3.5 MB" for one file.
+std::string summary(std::size_t files, uint64_t bytes) {
+    const std::string size = remote::format_size(bytes);
+    return files == 1 ? size : std::to_string(files) + " files, " + size;
+}
+
 } // namespace
 
 BrowserScreen::BrowserScreen(ScreenContext context) : BaseScreen(context) {}
 
 BrowserScreen::~BrowserScreen() {
-    // Leaving mid-download stops it; the engine removes the partial file.
+    // Leaving mid-transfer stops it; the engine removes the partial file.
     if (progress_) {
         progress_->cancel = true;
     }
@@ -85,11 +108,24 @@ void BrowserScreen::build_content(lv_obj_t* content) {
     transfer_panel_ = std::make_unique<view::widgets::TransferPanel>(lv_obj_get_screen(content), view_model(), assets());
     transfer_panel_->build();
     download_dir_ = remote::default_download_dir();
+    home_dir_ = home_directory();
     load();
 }
 
+// --- Listing ------------------------------------------------------------------
+
 void BrowserScreen::update_title() {
-    view_model().set_title(remote::location_title(view_model().active_share(), path_).c_str());
+    const std::string remote_location = remote::location_title(view_model().active_share(), path_);
+    if (!picking_) {
+        view_model().set_title(remote_location.c_str());
+        return;
+    }
+    // "~/Downloads → media/Music": where from, and where to.
+    std::string local = "~";
+    for (const auto& part : local_path_) {
+        local += "/" + part;
+    }
+    view_model().set_title((local + " \xE2\x86\x92 " + remote_location).c_str());
 }
 
 void BrowserScreen::load(const std::string& select_name) {
@@ -106,7 +142,7 @@ void BrowserScreen::load(const std::string& select_name) {
     worker().post([params, path, generation, select_name, alive = alive_token(), this](remote::RemoteFs& fs) {
         std::vector<remote::Entry> entries;
         std::string error;
-        bool ok = fs.connected_to(params) || fs.connect(params, error);
+        bool ok = ensure_connected(fs, params, error);
         if (ok && !fs.list_dir(path, entries, error)) {
             // Servers drop idle sessions: reconnect once and try again.
             std::string retry_error;
@@ -126,6 +162,36 @@ void BrowserScreen::load(const std::string& select_name) {
             }
         };
     });
+}
+
+std::string BrowserScreen::local_dir() const {
+    std::filesystem::path dir(home_dir_);
+    for (const auto& part : local_path_) {
+        dir /= part;
+    }
+    return dir.string();
+}
+
+// The device's own storage is local and fast, so it's listed directly.
+void BrowserScreen::load_local(const std::string& select_name) {
+    ++generation_;  // drop any remote listing still on its way
+    update_title();
+    std::vector<remote::Entry> entries;
+    std::string error;
+    if (remote::list_local_dir(local_dir(), entries, error)) {
+        show_entries(std::move(entries), select_name);
+    } else {
+        show_error(error);
+    }
+}
+
+void BrowserScreen::reload_current() {
+    const std::string keep = selected_name();
+    if (picking_) {
+        load_local(keep);
+    } else {
+        load(keep);
+    }
 }
 
 void BrowserScreen::show_entries(std::vector<remote::Entry> entries, const std::string& select_name) {
@@ -175,15 +241,24 @@ void BrowserScreen::show_error(const std::string& message) {
 }
 
 void BrowserScreen::update_key_bar() {
+    if (picking_) {
+        if (state_ == State::Loaded && !list_->empty()) {
+            key_bar().set_hints({{"5", "Upload"}, {"Enter", "Open"}, {"Esc", "Back"}});
+        } else {
+            key_bar().set_hints({{"Esc", "Back"}});
+        }
+        return;
+    }
     if (state_ == State::Failed) {
         key_bar().set_hints({{"Enter", "Retry"}, {"Esc", "Back"}});
         return;
     }
-    // Upload, new folder, rename and delete arrive in later phases; shown
-    // now so the layout is final.
+    const bool loaded = state_ == State::Loaded;
+    // New folder, rename and delete arrive in the next phase; shown now so
+    // the layout is final.
     key_bar().set_actions({
-        {'4', view::ICON_DOWNLOAD, state_ == State::Loaded && !list_->empty()},
-        {'5', view::ICON_UPLOAD, false},
+        {'4', view::ICON_DOWNLOAD, loaded && !list_->empty()},
+        {'5', view::ICON_UPLOAD, loaded},
         {'6', view::ICON_FOLDER_PLUS, false},
         {'7', view::ICON_EDIT, false},
         {'8', view::ICON_TRASH, false},
@@ -197,13 +272,20 @@ const remote::Entry* BrowserScreen::selected_entry() const {
     return &entries_[list_->selected()];
 }
 
+std::string BrowserScreen::selected_name() const {
+    const auto* entry = selected_entry();
+    return entry ? entry->name : std::string{};
+}
+
+// --- Keys and navigation --------------------------------------------------------
+
 bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
     if (phase == platform::KeyPhase::LongPress) {
         return false;
     }
     const bool press = phase == platform::KeyPhase::Press;
 
-    // While preparing or downloading, only Esc (cancel) does anything.
+    // While preparing or transferring, only Esc (cancel) does anything.
     if (busy_ != Busy::None) {
         if (key == LV_KEY_ESC && press) {
             cancel_transfer();
@@ -226,7 +308,7 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
 
     switch (key) {
         case LV_KEY_ENTER:
-            if (state_ == State::Failed) {
+            if (state_ == State::Failed && !picking_) {
                 load();
             } else {
                 open_selected();
@@ -247,18 +329,27 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
         case 'r':
         case 'R':
             if (state_ != State::Loading) {
-                const auto* entry = selected_entry();
-                load(entry ? entry->name : std::string{});
+                reload_current();
             }
             return true;
         case '4':
-            start_download();
+            if (!picking_) {
+                start_download();
+            }
             return true;
         case '5':
+            if (picking_) {
+                start_upload();
+            } else if (state_ == State::Loaded) {
+                enter_picker();
+            }
+            return true;
         case '6':
         case '7':
         case '8':
-            toast().show("This file operation isn't built yet", view::widgets::ToastTone::Warning);
+            if (!picking_) {
+                toast().show("This file operation isn't built yet", view::widgets::ToastTone::Warning);
+            }
             return true;
         default:
             return false;
@@ -271,210 +362,31 @@ void BrowserScreen::open_selected() {
         return;
     }
     if (entry->is_dir) {
-        path_.push_back(entry->name);
-        load();
+        if (picking_) {
+            local_path_.push_back(entry->name);
+            load_local();
+        } else {
+            path_.push_back(entry->name);
+            load();
+        }
+    } else if (picking_) {
+        start_upload();
     } else {
         start_download();
     }
 }
 
-namespace {
-
-// "~/Downloads/NetShares" for messages.
-std::string display_path(const std::string& path) {
-    const char* home = std::getenv("HOME");
-    if (home && *home && path.rfind(home, 0) == 0) {
-        return "~" + path.substr(std::strlen(home));
-    }
-    return path;
-}
-
-std::string summary(const remote::DownloadPlan& plan) {
-    const std::string size = remote::format_size(plan.total_bytes);
-    if (plan.files.size() == 1) {
-        return size;
-    }
-    return std::to_string(plan.files.size()) + " files, " + size;
-}
-
-} // namespace
-
-void BrowserScreen::start_download() {
-    const auto* entry = selected_entry();
-    if (!entry) {
-        return;
-    }
-    busy_ = Busy::Preparing;
-    progress_ = std::make_shared<remote::TransferProgress>();
-    transfer_panel_->show({"Preparing...", entry->name});
-
-    auto plan = std::make_shared<remote::DownloadPlan>();
-    const auto params = connect_params(view_model().active_server(), view_model().active_share());
-    const std::string remote_dir = remote::join_path(path_);
-    const std::vector<remote::Entry> selection{*entry};
-    const std::string name = entry->name;
-    const std::string dest = download_dir_;  // copied: the job must not touch `this`
-
-    worker().post([=, progress = progress_, alive = alive_token()](remote::RemoteFs& fs) {
-        std::string error;
-        bool ok = ensure_connected(fs, params, error) &&
-                  remote::plan_download(fs, remote_dir, selection, dest, *plan, error, &progress->cancel);
-        if (!ok && !progress->cancel) {
-            // The server may have dropped an idle connection: retry once.
-            error.clear();
-            ok = fs.connect(params, error) &&
-                 remote::plan_download(fs, remote_dir, selection, dest, *plan, error, &progress->cancel);
-        }
-        return [=]() {
-            if (alive.expired()) {
-                return;
-            }
-            transfer_panel_->hide();
-            busy_ = Busy::None;
-            if (progress->cancel) {
-                toast().show("Download cancelled");
-                return;
-            }
-            if (!ok) {
-                inform("Couldn't start the download: " + error, name);
-                return;
-            }
-            offer_download(plan, name);
-        };
-    });
-}
-
-void BrowserScreen::offer_download(std::shared_ptr<remote::DownloadPlan> plan, const std::string& name) {
-    if (plan->files.empty()) {
-        inform("Nothing to download: the folder is empty", name);
-        return;
-    }
-    const uint64_t free = remote::free_space(download_dir_);
-    if (free > 0 && plan->total_bytes > free) {
-        inform("Not enough space: needs " + remote::format_size(plan->total_bytes) + ", " +
-                   remote::format_size(free) + " free",
-               name);
-        return;
-    }
-
-    if (plan->conflicts == 0) {
-        confirm("Download " + summary(*plan) + "?", name, "Download", false,
-                [this, plan]() { begin_transfer(plan, remote::ConflictPolicy::Replace); });
-        return;
-    }
-
-    // Some files already exist in the download folder: ask once for all.
-    const std::string title = plan->conflicts == 1 ? std::string("Already downloaded")
-                                                   : std::to_string(plan->conflicts) + " files already exist";
-    std::vector<view::widgets::MenuItem> items;
-    items.push_back({view::ICON_COPY, "Keep both", "", [this, plan]() {
-                         begin_transfer(plan, remote::ConflictPolicy::KeepBoth);
-                     }});
-    items.push_back({view::ICON_REFRESH, "Replace", "", [this, plan]() {
-                         begin_transfer(plan, remote::ConflictPolicy::Replace);
-                     }});
-    if (plan->files.size() > plan->conflicts) {
-        items.push_back({view::ICON_SKIP, "Skip existing", "", [this, plan]() {
-                             begin_transfer(plan, remote::ConflictPolicy::Skip);
-                         }});
-    }
-    items.push_back({view::ICON_CANCEL, "Cancel", "", nullptr});
-    show_menu(title, std::move(items));
-}
-
-void BrowserScreen::begin_transfer(std::shared_ptr<remote::DownloadPlan> plan, remote::ConflictPolicy policy) {
-    busy_ = Busy::Downloading;
-    progress_ = std::make_shared<remote::TransferProgress>();
-    progress_->bytes_total = plan->total_bytes;
-    progress_->files_total = static_cast<uint32_t>(plan->files.size());
-    speed_ = 0;
-    speed_last_bytes_ = 0;
-    speed_last_tick_ = lv_tick_get();
-    transfer_panel_->show(transfer_status());
-    if (!progress_timer_) {
-        progress_timer_ = lv_timer_create(progress_timer_cb, 200, this);
-    }
-    lv_timer_resume(progress_timer_);
-
-    const auto params = connect_params(view_model().active_server(), view_model().active_share());
-    const std::string dest = download_dir_;
-
-    worker().post([=, progress = progress_, alive = alive_token()](remote::RemoteFs& fs) {
-        remote::DownloadResult result;
-        std::string error;
-        if (!ensure_connected(fs, params, error)) {
-            result.error = error;
-        } else {
-            result = remote::run_download(fs, *plan, dest, policy, *progress);
-        }
-        return [=]() {
-            if (alive.expired()) {
-                return;
-            }
-            lv_timer_pause(progress_timer_);
-            transfer_panel_->hide();
-            busy_ = Busy::None;
-            progress_.reset();
-
-            if (result.ok) {
-                std::string message = "Saved to " + display_path(dest);
-                if (result.skipped > 0) {
-                    message += " (" + std::to_string(result.skipped) + " skipped)";
-                }
-                toast().show(message, view::widgets::ToastTone::Success, 3500);
-            } else if (result.cancelled) {
-                toast().show("Download cancelled");
-            } else {
-                inform("Download failed: " + result.error, result.failed_item);
-            }
-        };
-    });
-}
-
-void BrowserScreen::cancel_transfer() {
-    if (progress_) {
-        progress_->cancel = true;
-    }
-    update_transfer_panel();
-}
-
-view::widgets::TransferStatus BrowserScreen::transfer_status() const {
-    view::widgets::TransferStatus status;
-    if (!progress_) {
-        return status;
-    }
-    status.title = busy_ == Busy::Preparing ? "Preparing..." : "Downloading";
-    status.current = progress_->current();
-    status.bytes_done = progress_->bytes_done;
-    status.bytes_total = progress_->bytes_total;
-    status.files_done = progress_->files_done;
-    status.files_total = progress_->files_total;
-    status.bytes_per_second = speed_;
-    status.cancelling = progress_->cancel;
-    return status;
-}
-
-void BrowserScreen::update_transfer_panel() {
-    if (!progress_ || busy_ != Busy::Downloading) {
-        return;
-    }
-    // Speed over roughly the last second, smoothed so it doesn't jump around.
-    const uint32_t elapsed = lv_tick_elaps(speed_last_tick_);
-    if (elapsed >= 1000) {
-        const uint64_t bytes = progress_->bytes_done;
-        const double instant = static_cast<double>(bytes - speed_last_bytes_) * 1000.0 / elapsed;
-        speed_ = speed_ > 0 ? speed_ * 0.5 + instant * 0.5 : instant;
-        speed_last_bytes_ = bytes;
-        speed_last_tick_ = lv_tick_get();
-    }
-    transfer_panel_->update(transfer_status());
-}
-
-void BrowserScreen::progress_timer_cb(lv_timer_t* timer) {
-    static_cast<BrowserScreen*>(lv_timer_get_user_data(timer))->update_transfer_panel();
-}
-
 void BrowserScreen::go_up() {
+    if (picking_) {
+        if (local_path_.empty()) {
+            leave_picker();
+            return;
+        }
+        const std::string left = local_path_.back();
+        local_path_.pop_back();
+        load_local(left);
+        return;
+    }
     if (path_.empty()) {
         view_model().back_to_shares();
         return;
@@ -482,6 +394,18 @@ void BrowserScreen::go_up() {
     const std::string left = path_.back();
     path_.pop_back();
     load(left);  // select the folder we came out of
+}
+
+void BrowserScreen::enter_picker() {
+    remote_selection_ = selected_name();
+    picking_ = true;
+    local_path_.clear();
+    load_local();
+}
+
+void BrowserScreen::leave_picker(const std::string& select_remote) {
+    picking_ = false;
+    load(select_remote.empty() ? remote_selection_ : select_remote);
 }
 
 void BrowserScreen::show_actions() {
@@ -492,8 +416,7 @@ void BrowserScreen::show_actions() {
         item.label = label;
         item.state = order == item_order ? "current" : "";
         item.action = [this, item_order]() {
-            const auto* entry = selected_entry();
-            const std::string keep = entry ? entry->name : std::string{};
+            const std::string keep = selected_name();
             view_model().set_sort_order(item_order);
             apply_view(keep);
         };
@@ -510,16 +433,14 @@ void BrowserScreen::show_actions() {
     const bool hidden = view_model().show_hidden();
     items.push_back({hidden ? view::ICON_EYE : view::ICON_EYE_SLASH, "Show hidden files", hidden ? "on" : "off",
                      [this, hidden]() {
-                         const auto* entry = selected_entry();
-                         const std::string keep = entry ? entry->name : std::string{};
+                         const std::string keep = selected_name();
                          view_model().set_show_hidden(!hidden);
                          apply_view(keep);
                      }});
-    items.push_back({view::ICON_REFRESH, "Refresh", "", [this]() {
-                         const auto* entry = selected_entry();
-                         load(entry ? entry->name : std::string{});
-                     }});
-    show_menu(remote::location_title(view_model().active_share(), path_), std::move(items));
+    items.push_back({view::ICON_REFRESH, "Refresh", "", [this]() { reload_current(); }});
+    const std::string title =
+        picking_ ? "Upload from ~" : remote::location_title(view_model().active_share(), path_);
+    show_menu(title, std::move(items));
 }
 
 void BrowserScreen::show_info() {
@@ -527,24 +448,291 @@ void BrowserScreen::show_info() {
     if (!entry) {
         return;
     }
-    std::string summary = entry->is_dir ? "Folder" : remote::format_size(entry->size);
+    std::string summary_line = entry->is_dir ? "Folder" : remote::format_size(entry->size);
     const std::string modified = remote::format_time(entry->modified);
     if (!modified.empty()) {
-        summary += "  \xC2\xB7  " + modified;  // middle dot
+        summary_line += "  \xC2\xB7  " + modified;  // middle dot
     }
-    inform(summary, entry->name);
+    inform(summary_line, entry->name);
+}
+
+// --- Transfers ------------------------------------------------------------------
+
+// Runs `job` (planning) on the worker with a "Preparing..." panel; Esc
+// cancels. Calls `on_ready` on the UI thread if it succeeded.
+void BrowserScreen::prepare(const std::string& name, PrepareJob job, std::function<void()> on_ready) {
+    busy_ = Busy::Preparing;
+    progress_ = std::make_shared<remote::TransferProgress>();
+    transfer_panel_->show({"Preparing...", name});
+
+    const auto params = connect_params(view_model().active_server(), view_model().active_share());
+    // The job runs on the worker and must not touch `this`.
+    worker().post([=, progress = progress_, alive = alive_token()](remote::RemoteFs& fs) {
+        std::string error;
+        bool ok = ensure_connected(fs, params, error) && job(fs, progress->cancel, error);
+        if (!ok && !progress->cancel) {
+            // The server may have dropped an idle connection: retry once.
+            error.clear();
+            ok = fs.connect(params, error) && job(fs, progress->cancel, error);
+        }
+        return [=]() {
+            if (alive.expired()) {
+                return;
+            }
+            transfer_panel_->hide();
+            busy_ = Busy::None;
+            progress_.reset();
+            if (progress->cancel) {
+                toast().show("Cancelled");
+            } else if (!ok) {
+                inform("Couldn't start: " + error, name);
+            } else {
+                on_ready();
+            }
+        };
+    });
+}
+
+// One question for all files that already exist at the destination.
+void BrowserScreen::ask_conflicts(std::size_t conflicts,
+                                  std::size_t files,
+                                  std::function<void(remote::ConflictPolicy)> go) {
+    const std::string title =
+        conflicts == 1 ? std::string("Already there") : std::to_string(conflicts) + " files already exist";
+    std::vector<view::widgets::MenuItem> items;
+    items.push_back({view::ICON_COPY, "Keep both", "", [go]() { go(remote::ConflictPolicy::KeepBoth); }});
+    items.push_back({view::ICON_REFRESH, "Replace", "", [go]() { go(remote::ConflictPolicy::Replace); }});
+    if (files > conflicts) {
+        items.push_back({view::ICON_SKIP, "Skip existing", "", [go]() { go(remote::ConflictPolicy::Skip); }});
+    }
+    items.push_back({view::ICON_CANCEL, "Cancel", "", nullptr});
+    show_menu(title, std::move(items));
+}
+
+// Runs a transfer on the worker with the progress panel; Esc cancels.
+void BrowserScreen::run_transfer(const std::string& title,
+                                 TransferJob job,
+                                 std::function<void(const remote::TransferResult&)> on_done) {
+    busy_ = Busy::Transferring;
+    transfer_title_ = title;
+    progress_ = std::make_shared<remote::TransferProgress>();
+    speed_ = 0;
+    speed_last_bytes_ = 0;
+    speed_last_tick_ = lv_tick_get();
+    transfer_panel_->show(transfer_status());
+    if (!progress_timer_) {
+        progress_timer_ = lv_timer_create(progress_timer_cb, 200, this);
+    }
+    lv_timer_resume(progress_timer_);
+
+    const auto params = connect_params(view_model().active_server(), view_model().active_share());
+    worker().post([=, progress = progress_, alive = alive_token()](remote::RemoteFs& fs) {
+        remote::TransferResult result;
+        std::string error;
+        if (!ensure_connected(fs, params, error)) {
+            result.error = error;
+        } else {
+            result = job(fs, *progress);
+        }
+        return [=]() {
+            if (alive.expired()) {
+                return;
+            }
+            lv_timer_pause(progress_timer_);
+            transfer_panel_->hide();
+            busy_ = Busy::None;
+            progress_.reset();
+            on_done(result);
+        };
+    });
+}
+
+void BrowserScreen::start_download() {
+    const auto* entry = selected_entry();
+    if (!entry) {
+        return;
+    }
+    auto plan = std::make_shared<remote::DownloadPlan>();
+    const std::string remote_dir = remote::join_path(path_);
+    const std::vector<remote::Entry> selection{*entry};
+    const std::string name = entry->name;
+    const std::string dest = download_dir_;
+
+    prepare(
+        name,
+        [=](remote::RemoteFs& fs, const std::atomic<bool>& cancel, std::string& error) {
+            return remote::plan_download(fs, remote_dir, selection, dest, *plan, error, &cancel);
+        },
+        [this, plan, name, dest]() {
+            if (plan->files.empty()) {
+                inform("Nothing to download: the folder is empty", name);
+                return;
+            }
+            const uint64_t free = remote::free_space(dest);
+            if (free > 0 && plan->total_bytes > free) {
+                inform("Not enough space: needs " + remote::format_size(plan->total_bytes) + ", " +
+                           remote::format_size(free) + " free",
+                       name);
+                return;
+            }
+            const auto go = [this, plan, dest](remote::ConflictPolicy policy) {
+                run_transfer(
+                    "Downloading",
+                    [plan, dest, policy](remote::RemoteFs& fs, remote::TransferProgress& progress) {
+                        return remote::run_download(fs, *plan, dest, policy, progress);
+                    },
+                    [this, dest](const remote::TransferResult& result) {
+                        if (result.ok) {
+                            std::string message = "Saved to " + display_path(dest);
+                            if (result.skipped > 0) {
+                                message += " (" + std::to_string(result.skipped) + " skipped)";
+                            }
+                            toast().show(message, view::widgets::ToastTone::Success, 3500);
+                        } else if (result.cancelled) {
+                            toast().show("Download cancelled");
+                        } else {
+                            inform("Download failed: " + result.error, result.failed_item);
+                        }
+                    });
+            };
+            if (plan->conflicts == 0) {
+                confirm("Download " + summary(plan->files.size(), plan->total_bytes) + "?", name, "Download", false,
+                        [go]() { go(remote::ConflictPolicy::Replace); });
+            } else {
+                ask_conflicts(plan->conflicts, plan->files.size(), go);
+            }
+        });
+}
+
+void BrowserScreen::start_upload() {
+    const auto* entry = selected_entry();
+    if (!entry || !picking_) {
+        return;
+    }
+    auto plan = std::make_shared<remote::UploadPlan>();
+    auto server_free = std::make_shared<uint64_t>(0);
+    const std::string local = local_dir();
+    const std::string remote_dir = remote::join_path(path_);
+    const std::vector<remote::Entry> selection{*entry};
+    const std::string name = entry->name;
+    const std::string destination = remote::location_title(view_model().active_share(), path_);
+
+    prepare(
+        name,
+        [=](remote::RemoteFs& fs, const std::atomic<bool>& cancel, std::string& error) {
+            if (!remote::plan_upload(fs, local, selection, remote_dir, *plan, error, &cancel)) {
+                return false;
+            }
+            *server_free = fs.free_space(remote_dir);
+            return true;
+        },
+        [this, plan, server_free, name, remote_dir, destination]() {
+            if (plan->files.empty()) {
+                inform("Nothing to upload: the folder is empty", name);
+                return;
+            }
+            if (*server_free > 0 && plan->total_bytes > *server_free) {
+                inform("Not enough space on the server: needs " + remote::format_size(plan->total_bytes) + ", " +
+                           remote::format_size(*server_free) + " free",
+                       name);
+                return;
+            }
+            const auto go = [this, plan, remote_dir, destination, name](remote::ConflictPolicy policy) {
+                run_transfer(
+                    "Uploading",
+                    [plan, remote_dir, policy](remote::RemoteFs& fs, remote::TransferProgress& progress) {
+                        return remote::run_upload(fs, *plan, remote_dir, policy, progress);
+                    },
+                    [this, destination, name](const remote::TransferResult& result) {
+                        if (result.ok) {
+                            std::string message = "Uploaded to " + destination;
+                            if (result.skipped > 0) {
+                                message += " (" + std::to_string(result.skipped) + " skipped)";
+                            }
+                            toast().show(message, view::widgets::ToastTone::Success, 3500);
+                            leave_picker(name);  // back to the share, on the new item
+                        } else if (result.cancelled) {
+                            toast().show("Upload cancelled");
+                        } else {
+                            inform("Upload failed: " + result.error, result.failed_item);
+                        }
+                    });
+            };
+            if (plan->conflicts == 0) {
+                confirm("Upload " + summary(plan->files.size(), plan->total_bytes) + " to " + destination + "?",
+                        name, "Upload", false, [go]() { go(remote::ConflictPolicy::Replace); });
+            } else {
+                ask_conflicts(plan->conflicts, plan->files.size(), go);
+            }
+        });
+}
+
+void BrowserScreen::cancel_transfer() {
+    if (progress_) {
+        progress_->cancel = true;
+    }
+    update_transfer_panel();
+}
+
+view::widgets::TransferStatus BrowserScreen::transfer_status() const {
+    view::widgets::TransferStatus status;
+    if (!progress_) {
+        return status;
+    }
+    status.title = busy_ == Busy::Preparing ? "Preparing..." : transfer_title_;
+    status.current = progress_->current();
+    status.bytes_done = progress_->bytes_done;
+    status.bytes_total = progress_->bytes_total;
+    status.files_done = progress_->files_done;
+    status.files_total = progress_->files_total;
+    status.bytes_per_second = speed_;
+    status.cancelling = progress_->cancel;
+    return status;
+}
+
+void BrowserScreen::update_transfer_panel() {
+    if (!progress_) {
+        return;
+    }
+    if (busy_ == Busy::Transferring) {
+        // Speed over roughly the last second, smoothed so it doesn't jump around.
+        const uint32_t elapsed = lv_tick_elaps(speed_last_tick_);
+        if (elapsed >= 1000) {
+            const uint64_t bytes = progress_->bytes_done;
+            const double instant = static_cast<double>(bytes - speed_last_bytes_) * 1000.0 / elapsed;
+            speed_ = speed_ > 0 ? speed_ * 0.5 + instant * 0.5 : instant;
+            speed_last_bytes_ = bytes;
+            speed_last_tick_ = lv_tick_get();
+        }
+    }
+    transfer_panel_->update(transfer_status());
+}
+
+void BrowserScreen::progress_timer_cb(lv_timer_t* timer) {
+    static_cast<BrowserScreen*>(lv_timer_get_user_data(timer))->update_transfer_panel();
 }
 
 view::widgets::HelpContent BrowserScreen::help() const {
+    if (picking_) {
+        return {"Choose what to upload",
+                {
+                    {"F / X", "Move up / down"},
+                    {"Enter / C", "Open folder (file: upload)"},
+                    {"5", "Upload file or folder"},
+                    {"Esc / Z", "Up a folder (or back)"},
+                    {"Tab", "Sort, hidden files, details"},
+                    {"R", "Refresh"},
+                }};
+    }
     return {"Browsing",
             {
                 {"Enter / C", "Open folder / download file"},
                 {"4", "Download file or folder"},
+                {"5", "Upload into this folder"},
                 {"Esc / Z", "Up a folder (or to shares)"},
                 {"Tab", "Sort, hidden files, details"},
                 {"R", "Refresh"},
                 {"PgUp / PgDn", "Page through long folders"},
-                {"5 to 8", "More file operations (coming)"},
             }};
 }
 

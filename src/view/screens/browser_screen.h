@@ -3,17 +3,22 @@
  *
  * File browser inside a share. Navigates folders in place: Enter opens a
  * folder, Esc goes up a level, and at the top returns to the share list.
+ *
+ * Downloads (4) save to ~/Downloads/NetShares. Uploads (5) switch the list to
+ * a picker over the device's home folder; the chosen file or folder is
+ * uploaded into the remote folder the picker was opened from.
  */
 
 #pragma once
 
 #include "base_screen.h"
-#include "download.h"
 #include "list_view.h"
 #include "remote_fs.h"
+#include "transfer.h"
 #include "transfer_panel.h"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -33,9 +38,12 @@ protected:
 
 private:
     enum class State { Loading, Failed, Loaded };
+    enum class Busy { None, Preparing, Transferring };
 
-    // Loads the current folder; selects `select_name` afterwards if found.
+    // Listing (remote folder, or local folder while picking an upload).
     void load(const std::string& select_name = {});
+    void load_local(const std::string& select_name = {});
+    void reload_current();
     void show_entries(std::vector<remote::Entry> entries, const std::string& select_name);
     void show_error(const std::string& message);
     void apply_view(const std::string& select_name);
@@ -46,31 +54,48 @@ private:
     void show_actions();
     void show_info();
     const remote::Entry* selected_entry() const;
+    std::string selected_name() const;
 
-    // Downloads: plan (walk folders, check conflicts), confirm, transfer.
-    enum class Busy { None, Preparing, Downloading };
+    // Upload picker.
+    void enter_picker();
+    void leave_picker(const std::string& select_remote = {});
+    std::string local_dir() const;
+
+    // Transfers.
+    using TransferJob = std::function<remote::TransferResult(remote::RemoteFs&, remote::TransferProgress&)>;
+    using PrepareJob = std::function<bool(remote::RemoteFs&, const std::atomic<bool>& cancel, std::string& error)>;
+    void prepare(const std::string& name, PrepareJob job, std::function<void()> on_ready);
+    void ask_conflicts(std::size_t conflicts, std::size_t files, std::function<void(remote::ConflictPolicy)> go);
+    void run_transfer(const std::string& title, TransferJob job,
+                      std::function<void(const remote::TransferResult&)> on_done);
     void start_download();
-    void offer_download(std::shared_ptr<remote::DownloadPlan> plan, const std::string& name);
-    void begin_transfer(std::shared_ptr<remote::DownloadPlan> plan, remote::ConflictPolicy policy);
-    void update_transfer_panel();
+    void start_upload();
     void cancel_transfer();
+    void update_transfer_panel();
     view::widgets::TransferStatus transfer_status() const;
     static void progress_timer_cb(lv_timer_t* timer);
 
     std::unique_ptr<view::widgets::ListView> list_;
     std::unique_ptr<view::widgets::TransferPanel> transfer_panel_;
+    State state_{State::Loading};
+    std::vector<std::string> path_;           // remote folders below the share root
+    std::vector<remote::Entry> all_entries_;  // as listed, before filtering
+    std::vector<remote::Entry> entries_;      // as shown
+    uint32_t generation_{0};                  // ignores results of superseded loads
+
+    bool picking_{false};
+    std::vector<std::string> local_path_;     // local folders below the home folder
+    std::string home_dir_;
+    std::string remote_selection_;            // restored when leaving the picker
+
     Busy busy_{Busy::None};
+    std::string transfer_title_;
     std::shared_ptr<remote::TransferProgress> progress_;
     lv_timer_t* progress_timer_{nullptr};
     std::string download_dir_;
     uint64_t speed_last_bytes_{0};
     uint32_t speed_last_tick_{0};
     double speed_{0};
-    State state_{State::Loading};
-    std::vector<std::string> path_;           // folders below the share root
-    std::vector<remote::Entry> all_entries_;  // as listed, before filtering
-    std::vector<remote::Entry> entries_;      // as shown
-    uint32_t generation_{0};                  // ignores results of superseded loads
 };
 
 } // namespace screen

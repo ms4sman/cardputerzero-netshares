@@ -174,6 +174,62 @@ private:
     ConnectParams params_;
 };
 
+class SmbWriter final : public RemoteWriter {
+public:
+    SmbWriter(smb2_context* ctx, smb2fh* fh, const ConnectParams& params) : ctx_(ctx), fh_(fh), params_(params) {}
+    ~SmbWriter() override {
+        if (fh_) {
+            smb2_close(ctx_, fh_);
+        }
+    }
+
+    bool write(const uint8_t* data, std::size_t size, uint64_t offset, std::string& error) override {
+        std::size_t done = 0;
+        while (done < size) {
+            const auto count = static_cast<uint32_t>(std::min<std::size_t>(size - done, preferred_chunk()));
+            const int rc = smb2_pwrite(ctx_, fh_, data + done, count, offset + done);
+            if (rc < 0) {
+                error = error_for(ctx_, rc, params_);
+                return false;
+            }
+            if (rc == 0) {
+                error = "The server stopped accepting data";
+                return false;
+            }
+            done += static_cast<std::size_t>(rc);
+        }
+        return true;
+    }
+
+    bool finish(std::string& error) override {
+        const int rc = smb2_close(ctx_, fh_);
+        fh_ = nullptr;
+        if (rc < 0) {
+            error = error_for(ctx_, rc, params_);
+            return false;
+        }
+        return true;
+    }
+
+    std::size_t preferred_chunk() const override {
+        return std::clamp<std::size_t>(smb2_get_max_write_size(ctx_), 64 * 1024, 1024 * 1024);
+    }
+
+private:
+    smb2_context* ctx_;
+    smb2fh* fh_;
+    ConnectParams params_;
+};
+
+bool is_not_found(smb2_context* ctx, int rc) {
+    if (rc == -ENOENT) {
+        return true;
+    }
+    const char* detail = smb2_get_error(ctx);
+    const uint32_t status = nt_status_from_text(detail ? detail : "");
+    return status == 0xC0000034 /* OBJECT_NAME_NOT_FOUND */ || status == 0xC000003A /* OBJECT_PATH_NOT_FOUND */;
+}
+
 class SmbFs final : public RemoteFs {
 public:
     ~SmbFs() override { disconnect(); }
@@ -259,7 +315,109 @@ public:
         return std::make_unique<SmbReader>(ctx_, fh, params_);
     }
 
+    std::unique_ptr<RemoteWriter> open_write(const std::string& path, std::string& error) override {
+        if (!ctx_) {
+            error = "Not connected";
+            return nullptr;
+        }
+        // libsmb2 has no O_TRUNC: create or open, then truncate.
+        smb2fh* fh = smb2_open(ctx_, path.c_str(), O_WRONLY | O_CREAT);
+        if (!fh) {
+            error = error_for(ctx_, -EACCES, params_);
+            return nullptr;
+        }
+        const int rc = smb2_ftruncate(ctx_, fh, 0);
+        if (rc < 0) {
+            error = error_for(ctx_, rc, params_);
+            smb2_close(ctx_, fh);
+            return nullptr;
+        }
+        return std::make_unique<SmbWriter>(ctx_, fh, params_);
+    }
+
+    bool stat(const std::string& path, Entry& entry, bool& exists, std::string& error) override {
+        exists = false;
+        if (!ctx_) {
+            error = "Not connected";
+            return false;
+        }
+        smb2_stat_64 st{};
+        const int rc = smb2_stat(ctx_, path.c_str(), &st);
+        if (rc < 0) {
+            if (is_not_found(ctx_, rc)) {
+                return true;
+            }
+            error = error_for(ctx_, rc, params_);
+            return false;
+        }
+        exists = true;
+        const auto slash = path.rfind('/');
+        entry.name = slash == std::string::npos ? path : path.substr(slash + 1);
+        entry.is_dir = st.smb2_type == SMB2_TYPE_DIRECTORY;
+        entry.size = st.smb2_size;
+        entry.modified = static_cast<int64_t>(st.smb2_mtime);
+        return true;
+    }
+
+    bool make_dir(const std::string& path, std::string& error) override {
+        if (!ctx_) {
+            error = "Not connected";
+            return false;
+        }
+        const int rc = smb2_mkdir(ctx_, path.c_str());
+        if (rc >= 0) {
+            return true;
+        }
+        const std::string mkdir_error = error_for(ctx_, rc, params_);
+        // Already there is fine, if it is a folder.
+        Entry entry;
+        bool exists = false;
+        std::string stat_error;
+        if (stat(path, entry, exists, stat_error) && exists && entry.is_dir) {
+            return true;
+        }
+        error = mkdir_error;
+        return false;
+    }
+
+    bool rename(const std::string& from, const std::string& to, std::string& error) override {
+        return ctx_ ? result_of(smb2_rename(ctx_, from.c_str(), to.c_str()), error) : not_connected(error);
+    }
+
+    bool remove_file(const std::string& path, std::string& error) override {
+        return ctx_ ? result_of(smb2_unlink(ctx_, path.c_str()), error) : not_connected(error);
+    }
+
+    bool remove_dir(const std::string& path, std::string& error) override {
+        return ctx_ ? result_of(smb2_rmdir(ctx_, path.c_str()), error) : not_connected(error);
+    }
+
+    uint64_t free_space(const std::string& path) override {
+        if (!ctx_) {
+            return 0;
+        }
+        struct smb2_statvfs vfs {};
+        if (smb2_statvfs(ctx_, path.c_str(), &vfs) < 0) {
+            return 0;
+        }
+        const uint64_t block = vfs.f_frsize ? vfs.f_frsize : vfs.f_bsize;
+        return vfs.f_bavail * block;
+    }
+
 private:
+    static bool not_connected(std::string& error) {
+        error = "Not connected";
+        return false;
+    }
+
+    bool result_of(int rc, std::string& error) {
+        if (rc < 0) {
+            error = error_for(ctx_, rc, params_);
+            return false;
+        }
+        return true;
+    }
+
     smb2_context* ctx_ = nullptr;
     ConnectParams params_;
 };

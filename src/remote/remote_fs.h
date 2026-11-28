@@ -58,6 +58,18 @@ public:
     virtual std::size_t preferred_chunk() const = 0;
 };
 
+// A file opened for writing (created or truncated). Destroying it without
+// finish() abandons the file as it is.
+class RemoteWriter {
+public:
+    virtual ~RemoteWriter() = default;
+    // Writes all of `size` bytes at `offset`. Returns false with `error` set.
+    virtual bool write(const uint8_t* data, std::size_t size, uint64_t offset, std::string& error) = 0;
+    // Closes the file, reporting any error the server returns on close.
+    virtual bool finish(std::string& error) = 0;
+    virtual std::size_t preferred_chunk() const = 0;
+};
+
 class RemoteFs {
 public:
     virtual ~RemoteFs() = default;
@@ -80,6 +92,25 @@ public:
     // Opens a file on the connected share for reading; nullptr on failure.
     // The reader must be destroyed before disconnect().
     virtual std::unique_ptr<RemoteReader> open_read(const std::string& path, std::string& error) = 0;
+
+    // Creates or truncates a file for writing.
+    virtual std::unique_ptr<RemoteWriter> open_write(const std::string& path, std::string& error) = 0;
+
+    // Fills `entry` and sets `exists`; false only for real errors (a missing
+    // path is exists = false, not an error).
+    virtual bool stat(const std::string& path, Entry& entry, bool& exists, std::string& error) = 0;
+
+    // Creates a folder. An existing folder is not an error.
+    virtual bool make_dir(const std::string& path, std::string& error) = 0;
+
+    // Renames within the share. Fails if `to` exists.
+    virtual bool rename(const std::string& from, const std::string& to, std::string& error) = 0;
+
+    virtual bool remove_file(const std::string& path, std::string& error) = 0;
+    virtual bool remove_dir(const std::string& path, std::string& error) = 0;  // must be empty
+
+    // Free bytes on the share; 0 if the server doesn't say.
+    virtual uint64_t free_space(const std::string& path) = 0;
 };
 
 std::unique_ptr<RemoteFs> make_smb_fs();

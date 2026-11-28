@@ -10,6 +10,7 @@
  */
 
 #include "download.h"
+#include "upload.h"
 #include "error_text.h"
 #include "listing.h"
 #include "remote_fs.h"
@@ -157,14 +158,122 @@ public:
     bool connected_to(const remote::ConnectParams&) const override { return true; }
     bool list_dir(const std::string&, std::vector<remote::Entry>&, std::string&) override { return true; }
     std::unique_ptr<remote::RemoteReader> open_read(const std::string&, std::string&) override { return nullptr; }
+    std::unique_ptr<remote::RemoteWriter> open_write(const std::string&, std::string&) override { return nullptr; }
+    bool stat(const std::string&, remote::Entry&, bool& exists, std::string&) override {
+        exists = false;
+        return true;
+    }
+    bool make_dir(const std::string&, std::string&) override { return true; }
+    bool rename(const std::string&, const std::string&, std::string&) override { return true; }
+    bool remove_file(const std::string&, std::string&) override { return true; }
+    bool remove_dir(const std::string&, std::string&) override { return true; }
+    uint64_t free_space(const std::string&) override { return 0; }
 };
 
-// In-memory share: files map path -> contents; folders are implied by paths.
+// In-memory share: files map path -> contents; folders are implied by file
+// paths, plus any created with make_dir.
 class MemoryFs final : public remote::RemoteFs {
 public:
     std::map<std::string, std::string> files;
+    std::set<std::string> dirs;
     std::string fail_reading;          // path whose reads fail halfway
+    std::string fail_writing;          // path whose writes fail halfway
+    bool fail_part_renames = false;    // renaming a .netshares-part file fails
     std::atomic<bool>* cancel_after_first_chunk = nullptr;
+
+    bool is_dir(const std::string& path) const {
+        if (path.empty() || dirs.count(path)) return true;
+        const std::string prefix = path + "/";
+        for (const auto& [file_path, contents] : files) {
+            if (file_path.compare(0, prefix.size(), prefix) == 0) return true;
+        }
+        return false;
+    }
+
+    class Writer final : public remote::RemoteWriter {
+    public:
+        Writer(MemoryFs& fs, std::string path, bool fail, std::atomic<bool>* cancel)
+            : fs_(fs), path_(std::move(path)), fail_(fail), cancel_(cancel) {
+            fs_.files[path_] = "";  // created (and truncated) on open, like a real server
+        }
+        bool write(const uint8_t* data, std::size_t size, uint64_t offset, std::string& error) override {
+            if (fail_ && offset > 0) {
+                error = "The server's disk is full";
+                return false;
+            }
+            auto& contents = fs_.files[path_];
+            contents.resize(std::max<std::size_t>(contents.size(), offset + size));
+            std::memcpy(&contents[offset], data, size);
+            if (cancel_) *cancel_ = true;
+            return true;
+        }
+        bool finish(std::string&) override { return true; }
+        std::size_t preferred_chunk() const override { return 4; }
+    private:
+        MemoryFs& fs_;
+        std::string path_;
+        bool fail_;
+        std::atomic<bool>* cancel_;
+    };
+
+    std::unique_ptr<remote::RemoteWriter> open_write(const std::string& path, std::string&) override {
+        return std::make_unique<Writer>(*this, path, path.rfind(fail_writing, 0) == 0 && !fail_writing.empty(),
+                                        cancel_after_first_chunk);
+    }
+
+    bool stat(const std::string& path, remote::Entry& entry, bool& exists, std::string&) override {
+        exists = false;
+        const auto slash = path.rfind('/');
+        entry.name = slash == std::string::npos ? path : path.substr(slash + 1);
+        if (const auto it = files.find(path); it != files.end()) {
+            exists = true;
+            entry.is_dir = false;
+            entry.size = it->second.size();
+        } else if (is_dir(path)) {
+            exists = true;
+            entry.is_dir = true;
+        }
+        return true;
+    }
+
+    bool make_dir(const std::string& path, std::string&) override {
+        dirs.insert(path);
+        return true;
+    }
+
+    bool rename(const std::string& from, const std::string& to, std::string& error) override {
+        if (fail_part_renames && from.find(remote::kPartSuffix) != std::string::npos) {
+            error = "Access denied";
+            return false;
+        }
+        if (files.count(to)) {
+            error = "Something with that name already exists";
+            return false;
+        }
+        const auto it = files.find(from);
+        if (it == files.end()) {
+            error = "Not found";
+            return false;
+        }
+        files[to] = it->second;
+        files.erase(from);
+        return true;
+    }
+
+    bool remove_file(const std::string& path, std::string& error) override {
+        if (!files.erase(path)) {
+            error = "Not found";
+            return false;
+        }
+        return true;
+    }
+
+    bool remove_dir(const std::string& path, std::string&) override {
+        dirs.erase(path);
+        return true;
+    }
+
+    uint64_t free_space(const std::string&) override { return 1ULL << 40; }
 
     bool list_shares(const remote::ConnectParams&, std::vector<remote::ShareInfo>&, std::string&) override {
         return true;
@@ -241,6 +350,109 @@ bool has_part_files(const std::filesystem::path& dir) {
     return false;
 }
 
+bool remote_has_suffix(const MemoryFs& share, const char* suffix) {
+    for (const auto& [path, contents] : share.files) {
+        if (path.find(suffix) != std::string::npos) return true;
+    }
+    return false;
+}
+
+void test_upload_engine() {
+    namespace fs = std::filesystem;
+    const fs::path local = fs::temp_directory_path() / "netshares-upload-tests";
+    fs::remove_all(local);
+    write_file(local / "song.flac", "0123456789");
+    write_file(local / "Album/01.flac", "first");
+    write_file(local / "Album/Disc 2/02.flac", "second");
+    fs::create_directories(local / "Album/Empty");
+
+    std::vector<remote::Entry> picked;
+    std::string error;
+    CHECK(remote::list_local_dir(local.string(), picked, error));
+    CHECK(picked.size() == 2);
+    const auto pick = [&](const char* name) {
+        for (const auto& e : picked) if (e.name == name) return e;
+        return remote::Entry{};
+    };
+    CHECK(pick("song.flac").size == 10 && !pick("song.flac").is_dir && pick("Album").is_dir);
+
+    MemoryFs share;
+    share.files["Music/old.mp3"] = "x";
+
+    remote::UploadPlan plan;
+    CHECK(remote::plan_upload(share, local.string(), {pick("song.flac"), pick("Album")}, "Music", plan, error));
+    CHECK(plan.files.size() == 3 && plan.total_bytes == 10 + 5 + 6 && plan.conflicts == 0);
+
+    remote::TransferProgress progress;
+    auto result = remote::run_upload(share, plan, "Music", remote::ConflictPolicy::Replace, progress);
+    CHECK(result.ok && result.transferred == 3);
+    CHECK(share.files["Music/song.flac"] == "0123456789");
+    CHECK(share.files["Music/Album/01.flac"] == "first");
+    CHECK(share.files["Music/Album/Disc 2/02.flac"] == "second");
+    CHECK(share.is_dir("Music/Album/Empty"));
+    CHECK(!remote_has_suffix(share, remote::kPartSuffix));
+    CHECK(progress.bytes_done == plan.total_bytes);
+
+    // Conflicts.
+    write_file(local / "song.flac", "new version");
+    CHECK(remote::plan_upload(share, local.string(), {pick("song.flac")}, "Music", plan, error));
+    CHECK(plan.conflicts == 1);
+
+    remote::TransferProgress p1;
+    result = remote::run_upload(share, plan, "Music", remote::ConflictPolicy::Skip, p1);
+    CHECK(result.ok && result.skipped == 1 && share.files["Music/song.flac"] == "0123456789");
+
+    remote::TransferProgress p2;
+    result = remote::run_upload(share, plan, "Music", remote::ConflictPolicy::KeepBoth, p2);
+    CHECK(result.ok && share.files["Music/song (1).flac"] == "new version");
+    CHECK(share.files["Music/song.flac"] == "0123456789");
+
+    remote::TransferProgress p3;
+    result = remote::run_upload(share, plan, "Music", remote::ConflictPolicy::Replace, p3);
+    CHECK(result.ok && share.files["Music/song.flac"] == "new version");
+    CHECK(!remote_has_suffix(share, remote::kOldSuffix));
+
+    // Replace where moving the new file into place fails: the old file must
+    // be put back, and nothing temporary left behind.
+    share.files["Music/song.flac"] = "precious";
+    share.fail_part_renames = true;  // old -> .netshares-old works; part -> name fails
+    remote::TransferProgress p4;
+    result = remote::run_upload(share, plan, "Music", remote::ConflictPolicy::Replace, p4);
+    share.fail_part_renames = false;
+    CHECK(!result.ok && !result.cancelled);
+    CHECK(share.files["Music/song.flac"] == "precious");
+    CHECK(!remote_has_suffix(share, remote::kPartSuffix));
+    CHECK(!remote_has_suffix(share, remote::kOldSuffix));
+
+    // A write failure removes the part file and leaves the old file alone.
+    share.fail_writing = "Music/song.flac";
+    remote::TransferProgress p5;
+    result = remote::run_upload(share, plan, "Music", remote::ConflictPolicy::Replace, p5);
+    CHECK(!result.ok && result.error == "The server's disk is full" && result.failed_item == "song.flac");
+    CHECK(share.files["Music/song.flac"] == "precious");
+    CHECK(!remote_has_suffix(share, remote::kPartSuffix));
+    share.fail_writing.clear();
+
+    // Cancelling mid-file removes the part file.
+    share.files.erase("Music/song.flac");
+    remote::TransferProgress p6;
+    share.cancel_after_first_chunk = &p6.cancel;
+    result = remote::run_upload(share, plan, "Music", remote::ConflictPolicy::Replace, p6);
+    share.cancel_after_first_chunk = nullptr;
+    CHECK(result.cancelled && !share.files.count("Music/song.flac"));
+    CHECK(!remote_has_suffix(share, remote::kPartSuffix));
+
+    // A file on the server where a folder needs to go is reported, not overwritten.
+    MemoryFs blocked;
+    blocked.files["Music/Album"] = "a file";
+    CHECK(!remote::plan_upload(blocked, local.string(), {pick("Album")}, "Music", plan, error));
+    CHECK(error.find("in the way") != std::string::npos);
+
+    CHECK(remote::numbered_name("photo.jpg", 2) == "photo (2).jpg");
+    CHECK(remote::numbered_name(".bashrc", 1) == ".bashrc (1)");
+    fs::remove_all(local);
+}
+
 void test_download_engine() {
     namespace fs = std::filesystem;
     const fs::path dir = fs::temp_directory_path() / "netshares-download-tests";
@@ -273,7 +485,7 @@ void test_download_engine() {
     // Download writes everything, in chunks, with no part files left.
     remote::TransferProgress progress;
     auto result = remote::run_download(share, plan, dir.string(), remote::ConflictPolicy::Replace, progress);
-    CHECK(result.ok && result.downloaded == 4);
+    CHECK(result.ok && result.transferred == 4);
     CHECK(read_file(dir / "readme.txt") == "hello world");
     CHECK(read_file(dir / "Movies/a.mkv") == "0123456789abcdef");
     CHECK(read_file(dir / "Movies/Sci-Fi/b.mkv") == "xyz");
@@ -291,12 +503,12 @@ void test_download_engine() {
 
     remote::TransferProgress skip_progress;
     result = remote::run_download(share, plan, dir.string(), remote::ConflictPolicy::Skip, skip_progress);
-    CHECK(result.ok && result.skipped == 1 && result.downloaded == 0);
+    CHECK(result.ok && result.skipped == 1 && result.transferred == 0);
     CHECK(read_file(dir / "readme.txt") == "local edit");
 
     remote::TransferProgress keep_progress;
     result = remote::run_download(share, plan, dir.string(), remote::ConflictPolicy::KeepBoth, keep_progress);
-    CHECK(result.ok && result.downloaded == 1);
+    CHECK(result.ok && result.transferred == 1);
     CHECK(read_file(dir / "readme.txt") == "local edit");
     CHECK(read_file(dir / "readme (1).txt") == "hello world");
 
@@ -466,7 +678,7 @@ void test_smb(const std::string& host) {
         CHECK(plan.files.size() == 2 && plan.total_bytes == 3145728 + 2400000);
         remote::TransferProgress progress;
         const auto result = remote::run_download(*fs, plan, dest.string(), remote::ConflictPolicy::Replace, progress);
-        CHECK(result.ok && result.downloaded == 2);
+        CHECK(result.ok && result.transferred == 2);
         CHECK(progress.bytes_done == plan.total_bytes);
         const fsys::path server_root = "/srv/netshares-test/files";
         if (fsys::exists(server_root)) {
@@ -476,6 +688,60 @@ void test_smb(const std::string& host) {
         }
         CHECK(!has_part_files(dest));
         fsys::remove_all(dest);
+        fs->disconnect();
+    }
+
+    // Upload a file and a folder, replace one, compare on the server, clean up.
+    {
+        namespace fsys = std::filesystem;
+        CHECK(fs->connect(login, error));
+        const fsys::path local = fsys::temp_directory_path() / "netshares-smb-upload";
+        fsys::remove_all(local);
+        std::string big(1500000, '\0');
+        for (std::size_t i = 0; i < big.size(); ++i) big[i] = static_cast<char>(i * 7 + 3);
+        write_file(local / "big.bin", big);
+        write_file(local / "Folder/inner/note.txt", "inner note");
+
+        std::vector<remote::Entry> picked;
+        CHECK(remote::list_local_dir(local.string(), picked, error));
+        CHECK(fs->make_dir("upload-test", error));
+        CHECK(fs->make_dir("upload-test", error));  // existing folder is fine
+
+        remote::UploadPlan plan;
+        CHECK(remote::plan_upload(*fs, local.string(), picked, "upload-test", plan, error));
+        CHECK(plan.files.size() == 2 && plan.conflicts == 0);
+        remote::TransferProgress progress;
+        auto result = remote::run_upload(*fs, plan, "upload-test", remote::ConflictPolicy::Replace, progress);
+        CHECK(result.ok && result.transferred == 2);
+
+        // Upload again with Replace: exercises the real server's rename rules.
+        write_file(local / "Folder/inner/note.txt", "replaced note");
+        CHECK(remote::plan_upload(*fs, local.string(), picked, "upload-test", plan, error));
+        CHECK(plan.conflicts == 2);
+        remote::TransferProgress progress2;
+        result = remote::run_upload(*fs, plan, "upload-test", remote::ConflictPolicy::Replace, progress2);
+        CHECK(result.ok && result.transferred == 2);
+
+        remote::Entry entry;
+        bool exists = false;
+        CHECK(fs->stat("upload-test/big.bin", entry, exists, error) && exists && entry.size == big.size());
+        CHECK(fs->stat("upload-test/big.bin.netshares-part", entry, exists, error) && !exists);
+        CHECK(fs->stat("upload-test/Folder/inner/note.txt.netshares-old", entry, exists, error) && !exists);
+        CHECK(fs->free_space("") > 0);
+
+        const fsys::path server_root = "/srv/netshares-test/files/upload-test";
+        if (fsys::exists("/srv/netshares-test/files")) {
+            CHECK(read_file(server_root / "big.bin") == big);
+            CHECK(read_file(server_root / "Folder/inner/note.txt") == "replaced note");
+        }
+
+        CHECK(fs->remove_file("upload-test/big.bin", error));
+        CHECK(fs->remove_file("upload-test/Folder/inner/note.txt", error));
+        CHECK(fs->remove_dir("upload-test/Folder/inner", error));
+        CHECK(fs->remove_dir("upload-test/Folder", error));
+        CHECK(fs->remove_dir("upload-test", error));
+        CHECK(fs->stat("upload-test", entry, exists, error) && !exists);
+        fsys::remove_all(local);
         fs->disconnect();
     }
 
@@ -508,6 +774,7 @@ int main() {
     test_sort_and_filter();
     test_formatting_and_paths();
     test_download_engine();
+    test_upload_engine();
     test_worker_runs_jobs_off_thread_in_order();
     test_worker_survives_throwing_job();
     test_worker_destructor_does_not_wait_for_a_stuck_job();

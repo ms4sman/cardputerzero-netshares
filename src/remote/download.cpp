@@ -245,7 +245,7 @@ DownloadResult run_download(RemoteFs& remote,
             result.failed_item = item.local_relative;
             return result;
         }
-        ++result.downloaded;
+        ++result.transferred;
         ++progress.files_done;
     }
 
@@ -253,16 +253,20 @@ DownloadResult run_download(RemoteFs& remote,
     return result;
 }
 
-std::string unique_name(const std::string& dir, const std::string& name) {
+std::string numbered_name(const std::string& name, int number) {
     const fs::path base(name);
     std::string stem = base.stem().string();
     std::string extension = base.extension().string();
-    if (stem.empty()) {  // ".bashrc": treat it all as the stem
+    if (stem.empty() || stem == "." ) {  // ".bashrc": keep it whole
         stem = name;
         extension.clear();
     }
+    return stem + " (" + std::to_string(number) + ")" + extension;
+}
+
+std::string unique_name(const std::string& dir, const std::string& name) {
     for (int i = 1; i < 10000; ++i) {
-        const std::string candidate = stem + " (" + std::to_string(i) + ")" + extension;
+        const std::string candidate = numbered_name(name, i);
         if (!path_exists(fs::path(dir) / candidate)) {
             return candidate;
         }

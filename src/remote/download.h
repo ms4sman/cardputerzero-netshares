@@ -14,16 +14,14 @@
 #pragma once
 
 #include "remote_fs.h"
+#include "transfer.h"
 
 #include <atomic>
 #include <cstdint>
-#include <mutex>
 #include <string>
 #include <vector>
 
 namespace remote {
-
-constexpr const char* kPartSuffix = ".netshares-part";
 
 struct DownloadItem {
     std::string remote_path;     // relative to the share root
@@ -39,42 +37,7 @@ struct DownloadPlan {
     std::size_t conflicts = 0;         // files that already exist at the destination
 };
 
-enum class ConflictPolicy {
-    Replace,
-    Skip,
-    KeepBoth,  // save the new copy as "name (1).ext"
-};
-
-// Shared between the worker (writes) and the UI (reads, cancels).
-struct TransferProgress {
-    std::atomic<uint64_t> bytes_done{0};
-    std::atomic<uint64_t> bytes_total{0};
-    std::atomic<uint32_t> files_done{0};
-    std::atomic<uint32_t> files_total{0};
-    std::atomic<bool> cancel{false};
-
-    void set_current(const std::string& name) {
-        std::lock_guard<std::mutex> lock(mutex_);
-        current_ = name;
-    }
-    std::string current() const {
-        std::lock_guard<std::mutex> lock(mutex_);
-        return current_;
-    }
-
-private:
-    mutable std::mutex mutex_;
-    std::string current_;
-};
-
-struct DownloadResult {
-    bool ok = false;
-    bool cancelled = false;
-    uint32_t downloaded = 0;
-    uint32_t skipped = 0;
-    std::string error;        // set when !ok && !cancelled
-    std::string failed_item;  // the file or folder that failed
-};
+using DownloadResult = TransferResult;
 
 // Expands `selection` (entries inside `remote_dir`) into a list of files,
 // walking folders, and counts files that already exist under `local_dir`.

@@ -107,6 +107,11 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
    (keep both as "name (1)", replace, skip). Files land as `.netshares-part` and are renamed when complete
    and fsynced; remote modified times are kept. Engine unit-tested, plus a live byte-for-byte test.
 6. **Uploads:** local picker, single files then folders.
+   *Done, pending a device check:* 5 in the browser switches the list to a picker over the device's home
+   folder (title "~/x → share/y"); 5 or Enter on a file uploads into the remote folder it was opened from.
+   Server free-space check, the same conflict menu and progress panel as downloads. Uploads land as
+   `.netshares-part` and are renamed when complete; "Replace" moves the old file aside, moves the new
+   one in, then deletes the old one (restoring it if that fails), so a failure never loses both copies.
 7. **File management:** new folder, rename, delete (with confirmation; recursive delete for folders).
 8. **Store release:** our own icon (`assets/images/netshares*.png` are still the Template's), 320×170 screenshots, app-builder.json complete, test on the device, demo video, `czdev publish`.
 
