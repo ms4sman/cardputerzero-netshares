@@ -15,8 +15,8 @@
     ],
     "icon": "assets/store/icon.png",
     "license": "MIT",
-    "source_repo": "TODO: https://github.com/<github-login>/<repo>",
-    "author": { "github": "TODO-github-login", "display_name": "TODO: display name" },
+    "source_repo": "https://github.com/ms4sman/cardputerzero-netshares",
+    "author": { "github": "ms4sman", "display_name": "ms4sman" },
     "share_code": "TODO",
     "permissions": {
       "camera": false,

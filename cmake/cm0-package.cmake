@@ -18,9 +18,9 @@ if(NETSHARES_DEV_BUILD)
     string(APPEND APP_PACKAGE_REVISION "+dev${_netshares_build_stamp}")
 endif()
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
-# Deliberately a placeholder: the store rejects packages whose Maintainer is
-# still a template/M5Stack identity, so set your own name and email here.
-set(APP_MAINTAINER "TODO Your Name <todo@example.invalid>" CACHE STRING "Debian package maintainer")
+# The store rejects packages whose Maintainer is still the Template's. This is
+# the project's GitHub identity, with a no-reply address.
+set(APP_MAINTAINER "ms4sman <56928402+ms4sman@users.noreply.github.com>" CACHE STRING "Debian package maintainer")
 set(APP_PACKAGE_DESCRIPTION "Browse and transfer files on SMB network shares" CACHE STRING "Debian package summary")
 # OFF: NetShares is launched from APPLaunch and never runs as a service. The
 # Template's service unit has no User= line, so it would run as root, which
