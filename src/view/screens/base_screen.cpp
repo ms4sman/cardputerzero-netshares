@@ -107,9 +107,10 @@ void BaseScreen::inform(const std::string& line, const std::string& subject) {
 
 void BaseScreen::ask_text(const std::string& prompt,
                           bool password,
-                          std::function<void(const std::string&)> on_submit) {
+                          std::function<void(const std::string&)> on_submit,
+                          const std::string& initial) {
     context_.toast.hide();
-    prompt_->show(prompt, password, std::move(on_submit));
+    prompt_->show(prompt, password, std::move(on_submit), initial);
 }
 
 void BaseScreen::show_menu(const std::string& title, std::vector<view::widgets::MenuItem> items) {

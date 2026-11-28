@@ -117,6 +117,31 @@ std::string join_path(const std::vector<std::string>& parts) {
     return path;
 }
 
+std::string validate_name(const std::string& name) {
+    if (name.empty()) {
+        return "Enter a name";
+    }
+    if (name == "." || name == "..") {
+        return "That name isn't allowed";
+    }
+    const auto bad = name.find_first_of("\\/:*?\"<>|");
+    if (bad != std::string::npos) {
+        return std::string("Names can't contain ") + name[bad];
+    }
+    for (const unsigned char c : name) {
+        if (c < 32) {
+            return "Names can't contain control characters";
+        }
+    }
+    if (name.back() == '.' || name.back() == ' ') {
+        return "Names can't end with a dot or a space";
+    }
+    if (name.size() > 255) {
+        return "That name is too long";
+    }
+    return {};
+}
+
 std::string location_title(const std::string& share, const std::vector<std::string>& parts) {
     if (parts.empty()) {
         return share;

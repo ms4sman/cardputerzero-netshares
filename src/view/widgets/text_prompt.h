@@ -27,7 +27,8 @@ public:
     TextPrompt(lv_obj_t* parent, viewmodel::BaseViewModel& view_model, app::AssetManager& assets);
 
     void build() override;
-    void show(const std::string& prompt, bool password, std::function<void(const std::string&)> on_submit);
+    void show(const std::string& prompt, bool password, std::function<void(const std::string&)> on_submit,
+              const std::string& initial = {});
     void hide();
     bool visible() const;
     // While visible the prompt takes every key.

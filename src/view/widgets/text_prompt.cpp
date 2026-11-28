@@ -80,13 +80,17 @@ void TextPrompt::build() {
     hide();
 }
 
-void TextPrompt::show(const std::string& prompt, bool password, std::function<void(const std::string&)> on_submit) {
+void TextPrompt::show(const std::string& prompt,
+                      bool password,
+                      std::function<void(const std::string&)> on_submit,
+                      const std::string& initial) {
     if (!core_obj_) {
         build();
     }
     lv_label_set_text(prompt_, prompt.c_str());
     lv_textarea_set_password_mode(input_, password);
-    lv_textarea_set_text(input_, "");
+    lv_textarea_set_text(input_, initial.c_str());
+    lv_textarea_set_cursor_pos(input_, LV_TEXTAREA_CURSOR_LAST);
     on_submit_ = std::move(on_submit);
     lv_obj_move_foreground(core_obj_);
     lv_obj_remove_flag(core_obj_, LV_OBJ_FLAG_HIDDEN);

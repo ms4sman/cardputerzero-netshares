@@ -10,6 +10,7 @@
  */
 
 #include "download.h"
+#include "file_ops.h"
 #include "upload.h"
 #include "error_text.h"
 #include "listing.h"
@@ -252,6 +253,7 @@ public:
         }
         const auto it = files.find(from);
         if (it == files.end()) {
+            if (rename_dirs_too(from, to)) return true;  // an (empty) folder
             error = "Not found";
             return false;
         }
@@ -268,8 +270,21 @@ public:
         return true;
     }
 
-    bool remove_dir(const std::string& path, std::string&) override {
+    bool remove_dir(const std::string& path, std::string& error) override {
+        std::vector<remote::Entry> children;
+        list_dir(path, children, error);
+        if (!children.empty()) {
+            error = "Folder isn't empty";
+            return false;
+        }
         dirs.erase(path);
+        return true;
+    }
+
+    bool rename_dirs_too(const std::string& from, const std::string& to) {
+        if (!dirs.count(from)) return false;
+        dirs.erase(from);
+        dirs.insert(to);
         return true;
     }
 
@@ -298,6 +313,12 @@ public:
             } else {
                 entries.push_back({name, true, 0, 0});
             }
+        }
+        for (const auto& dir : dirs) {  // folders made with make_dir, maybe empty
+            if (dir.compare(0, prefix.size(), prefix) != 0) continue;
+            const std::string rest = dir.substr(prefix.size());
+            const std::string name = rest.substr(0, rest.find('/'));
+            if (!name.empty() && seen.insert(name).second) entries.push_back({name, true, 0, 0});
         }
         return true;
     }
@@ -451,6 +472,57 @@ void test_upload_engine() {
     CHECK(remote::numbered_name("photo.jpg", 2) == "photo (2).jpg");
     CHECK(remote::numbered_name(".bashrc", 1) == ".bashrc (1)");
     fs::remove_all(local);
+}
+
+void test_file_ops() {
+    using remote::validate_name;
+    CHECK(validate_name("Holiday 2025").empty());
+    CHECK(validate_name("photo.jpg").empty());
+    CHECK(!validate_name("").empty());
+    CHECK(!validate_name("..").empty());
+    CHECK(validate_name("a/b") == "Names can't contain /");
+    CHECK(validate_name("what?") == "Names can't contain ?");
+    CHECK(!validate_name("trailing.").empty());
+    CHECK(!validate_name("trailing ").empty());
+    CHECK(!validate_name(std::string(256, 'x')).empty());
+
+    MemoryFs share;
+    share.files["Music/song.mp3"] = "abc";
+    share.files["Music/Album/01.mp3"] = "1";
+    share.files["Music/Album/Disc 2/02.mp3"] = "2";
+    std::string error;
+
+    // New folder
+    CHECK(remote::create_folder(share, "Music", "Playlists", error));
+    CHECK(share.is_dir("Music/Playlists"));
+    CHECK(!remote::create_folder(share, "Music", "Playlists", error) && error.find("already exists") != std::string::npos);
+    CHECK(!remote::create_folder(share, "Music", "song.mp3", error) && error.find("A file") != std::string::npos);
+    CHECK(!remote::create_folder(share, "Music", "bad:name", error));
+
+    // Rename
+    CHECK(remote::rename_item(share, "Music", "song.mp3", "tune.mp3", error));
+    CHECK(share.files.count("Music/tune.mp3") && !share.files.count("Music/song.mp3"));
+    CHECK(!remote::rename_item(share, "Music", "tune.mp3", "Album", error));  // name taken
+    CHECK(share.files.count("Music/tune.mp3"));
+    CHECK(remote::rename_item(share, "Music", "tune.mp3", "TUNE.mp3", error));  // case-only change
+    CHECK(remote::rename_item(share, "Music", "TUNE.mp3", "TUNE.mp3", error));  // no change
+    CHECK(!remote::rename_item(share, "Music", "TUNE.mp3", "a|b", error));
+
+    // Delete a folder tree, counting as it goes.
+    std::atomic<uint32_t> deleted{0};
+    auto result = remote::delete_tree(share, "Music/Album", true, nullptr, &deleted);
+    CHECK(result.ok && result.files_deleted == 2 && result.folders_deleted == 2 && deleted == 4);
+    CHECK(!share.is_dir("Music/Album") && share.files.count("Music/TUNE.mp3"));
+
+    // Delete a file.
+    result = remote::delete_tree(share, "Music/TUNE.mp3", false);
+    CHECK(result.ok && result.files_deleted == 1 && !share.files.count("Music/TUNE.mp3"));
+
+    // Cancel before starting deletes nothing.
+    share.files["Music/keep.mp3"] = "k";
+    std::atomic<bool> cancel{true};
+    result = remote::delete_tree(share, "Music", true, &cancel);
+    CHECK(!result.ok && result.cancelled && share.files.count("Music/keep.mp3"));
 }
 
 void test_download_engine() {
@@ -745,6 +817,26 @@ void test_smb(const std::string& host) {
         fs->disconnect();
     }
 
+    // New folder, rename, delete a tree.
+    {
+        CHECK(fs->connect(login, error));
+        CHECK(remote::create_folder(*fs, "", "ops-test", error));
+        CHECK(!remote::create_folder(*fs, "", "ops-test", error));
+        CHECK(remote::create_folder(*fs, "ops-test", "inner", error));
+        auto writer = fs->open_write("ops-test/inner/file.txt", error);
+        CHECK(writer && writer->write(reinterpret_cast<const uint8_t*>("hi"), 2, 0, error) && writer->finish(error));
+        writer.reset();
+        CHECK(remote::rename_item(*fs, "", "ops-test", "ops-renamed", error));
+        CHECK(remote::rename_item(*fs, "ops-renamed", "inner", "INNER", error));  // case-only
+        remote::Entry entry;
+        bool exists = false;
+        CHECK(fs->stat("ops-renamed/INNER/file.txt", entry, exists, error) && exists && entry.size == 2);
+        const auto result = remote::delete_tree(*fs, "ops-renamed", true);
+        CHECK(result.ok && result.files_deleted == 1 && result.folders_deleted == 2);
+        CHECK(fs->stat("ops-renamed", entry, exists, error) && !exists);
+        fs->disconnect();
+    }
+
     auto missing_share = login;
     missing_share.share = "no-such-share";
     CHECK(!fs->connect(missing_share, error));
@@ -775,6 +867,7 @@ int main() {
     test_formatting_and_paths();
     test_download_engine();
     test_upload_engine();
+    test_file_ops();
     test_worker_runs_jobs_off_thread_in_order();
     test_worker_survives_throwing_job();
     test_worker_destructor_does_not_wait_for_a_stuck_job();

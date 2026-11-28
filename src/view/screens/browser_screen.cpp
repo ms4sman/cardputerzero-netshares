@@ -6,6 +6,7 @@
 
 #include "connection.h"
 #include "download.h"
+#include "file_ops.h"
 #include "listing.h"
 #include "theme.h"
 #include "toast.h"
@@ -254,14 +255,13 @@ void BrowserScreen::update_key_bar() {
         return;
     }
     const bool loaded = state_ == State::Loaded;
-    // New folder, rename and delete arrive in the next phase; shown now so
-    // the layout is final.
+    const bool any = loaded && !list_->empty();
     key_bar().set_actions({
-        {'4', view::ICON_DOWNLOAD, loaded && !list_->empty()},
+        {'4', view::ICON_DOWNLOAD, any},
         {'5', view::ICON_UPLOAD, loaded},
-        {'6', view::ICON_FOLDER_PLUS, false},
-        {'7', view::ICON_EDIT, false},
-        {'8', view::ICON_TRASH, false},
+        {'6', view::ICON_FOLDER_PLUS, loaded},
+        {'7', view::ICON_EDIT, any},
+        {'8', view::ICON_TRASH, any},
     });
 }
 
@@ -345,10 +345,18 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
             }
             return true;
         case '6':
+            if (!picking_ && state_ == State::Loaded) {
+                new_folder();
+            }
+            return true;
         case '7':
+            if (!picking_) {
+                rename_selected();
+            }
+            return true;
         case '8':
             if (!picking_) {
-                toast().show("This file operation isn't built yet", view::widgets::ToastTone::Warning);
+                delete_selected();
             }
             return true;
         default:
@@ -460,10 +468,15 @@ void BrowserScreen::show_info() {
 
 // Runs `job` (planning) on the worker with a "Preparing..." panel; Esc
 // cancels. Calls `on_ready` on the UI thread if it succeeded.
-void BrowserScreen::prepare(const std::string& name, PrepareJob job, std::function<void()> on_ready) {
+void BrowserScreen::prepare(const std::string& name,
+                            PrepareJob job,
+                            std::function<void()> on_ready,
+                            const std::string& title,
+                            const std::string& fail_prefix) {
     busy_ = Busy::Preparing;
+    transfer_title_ = title;
     progress_ = std::make_shared<remote::TransferProgress>();
-    transfer_panel_->show({"Preparing...", name});
+    transfer_panel_->show({title, name});
 
     const auto params = connect_params(view_model().active_server(), view_model().active_share());
     // The job runs on the worker and must not touch `this`.
@@ -485,7 +498,7 @@ void BrowserScreen::prepare(const std::string& name, PrepareJob job, std::functi
             if (progress->cancel) {
                 toast().show("Cancelled");
             } else if (!ok) {
-                inform("Couldn't start: " + error, name);
+                inform(fail_prefix + ": " + error, name);
             } else {
                 on_ready();
             }
@@ -667,6 +680,99 @@ void BrowserScreen::start_upload() {
         });
 }
 
+// --- File management --------------------------------------------------------------
+
+void BrowserScreen::new_folder() {
+    const std::string dir = remote::join_path(path_);
+    ask_text("New folder in " + remote::location_title(view_model().active_share(), path_), false,
+             [this, dir](const std::string& name) {
+                 if (const auto problem = remote::validate_name(name); !problem.empty()) {
+                     inform(problem, name);
+                     return;
+                 }
+                 prepare(
+                     name,
+                     [dir, name](remote::RemoteFs& fs, const std::atomic<bool>&, std::string& error) {
+                         return remote::create_folder(fs, dir, name, error);
+                     },
+                     [this, name]() {
+                         toast().show("Folder created", view::widgets::ToastTone::Success);
+                         load(name);
+                     },
+                     "Creating folder...", "Couldn't create the folder");
+             });
+}
+
+void BrowserScreen::rename_selected() {
+    const auto* entry = selected_entry();
+    if (!entry) {
+        return;
+    }
+    const std::string dir = remote::join_path(path_);
+    const std::string old_name = entry->name;
+    ask_text(
+        std::string("Rename ") + (entry->is_dir ? "folder" : "file"), false,
+        [this, dir, old_name](const std::string& new_name) {
+            if (new_name == old_name) {
+                return;
+            }
+            if (const auto problem = remote::validate_name(new_name); !problem.empty()) {
+                inform(problem, new_name);
+                return;
+            }
+            prepare(
+                old_name,
+                [dir, old_name, new_name](remote::RemoteFs& fs, const std::atomic<bool>&, std::string& error) {
+                    return remote::rename_item(fs, dir, old_name, new_name, error);
+                },
+                [this, new_name]() { load(new_name); },
+                "Renaming...", "Couldn't rename");
+        },
+        old_name);
+}
+
+void BrowserScreen::delete_selected() {
+    const auto* entry = selected_entry();
+    if (!entry) {
+        return;
+    }
+    const std::string dir = remote::join_path(path_);
+    const std::string path = dir.empty() ? entry->name : dir + "/" + entry->name;
+    const std::string name = entry->name;
+    const bool is_dir = entry->is_dir;
+
+    // After deleting, keep the cursor where it was: on the next item, or the
+    // previous one if this was the last.
+    std::string neighbour;
+    const std::size_t index = list_->selected();
+    if (index + 1 < entries_.size()) {
+        neighbour = entries_[index + 1].name;
+    } else if (index > 0) {
+        neighbour = entries_[index - 1].name;
+    }
+
+    confirm(is_dir ? "Delete this folder and everything in it?" : "Delete this file from the server?", name,
+            "Delete", true, [this, path, name, is_dir, neighbour]() {
+                prepare(
+                    name,
+                    [path, is_dir](remote::RemoteFs& fs, const std::atomic<bool>& cancel, std::string& error) {
+                        const auto result = remote::delete_tree(fs, path, is_dir, &cancel);
+                        if (!result.ok && !result.cancelled) {
+                            error = result.error;
+                            if (result.failed_item != path) {
+                                error += " (" + result.failed_item + ")";
+                            }
+                        }
+                        return result.ok;
+                    },
+                    [this, neighbour]() {
+                        toast().show("Deleted");
+                        load(neighbour);
+                    },
+                    "Deleting...", "Couldn't delete");
+            });
+}
+
 void BrowserScreen::cancel_transfer() {
     if (progress_) {
         progress_->cancel = true;
@@ -679,7 +785,7 @@ view::widgets::TransferStatus BrowserScreen::transfer_status() const {
     if (!progress_) {
         return status;
     }
-    status.title = busy_ == Busy::Preparing ? "Preparing..." : transfer_title_;
+    status.title = transfer_title_;
     status.current = progress_->current();
     status.bytes_done = progress_->bytes_done;
     status.bytes_total = progress_->bytes_total;
@@ -727,12 +833,12 @@ view::widgets::HelpContent BrowserScreen::help() const {
     return {"Browsing",
             {
                 {"Enter / C", "Open folder / download file"},
-                {"4", "Download file or folder"},
-                {"5", "Upload into this folder"},
+                {"4 / 5", "Download / upload here"},
+                {"6", "New folder"},
+                {"7 / 8", "Rename / delete"},
                 {"Esc / Z", "Up a folder (or to shares)"},
                 {"Tab", "Sort, hidden files, details"},
                 {"R", "Refresh"},
-                {"PgUp / PgDn", "Page through long folders"},
             }};
 }
 

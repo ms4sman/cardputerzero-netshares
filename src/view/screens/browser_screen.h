@@ -64,7 +64,13 @@ private:
     // Transfers.
     using TransferJob = std::function<remote::TransferResult(remote::RemoteFs&, remote::TransferProgress&)>;
     using PrepareJob = std::function<bool(remote::RemoteFs&, const std::atomic<bool>& cancel, std::string& error)>;
-    void prepare(const std::string& name, PrepareJob job, std::function<void()> on_ready);
+    // Runs `job` on the worker behind a busy panel titled `title`; Esc
+    // cancels. On failure shows "<fail_prefix>: <error>".
+    void prepare(const std::string& name, PrepareJob job, std::function<void()> on_ready,
+                 const std::string& title = "Preparing...", const std::string& fail_prefix = "Couldn't start");
+    void new_folder();
+    void rename_selected();
+    void delete_selected();
     void ask_conflicts(std::size_t conflicts, std::size_t files, std::function<void(remote::ConflictPolicy)> go);
     void run_transfer(const std::string& title, TransferJob job,
                       std::function<void(const remote::TransferResult&)> on_done);

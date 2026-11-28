@@ -80,7 +80,8 @@ protected:
     void inform(const std::string& line, const std::string& subject);
 
     // Asks for one line of text, e.g. a password.
-    void ask_text(const std::string& prompt, bool password, std::function<void(const std::string&)> on_submit);
+    void ask_text(const std::string& prompt, bool password, std::function<void(const std::string&)> on_submit,
+                  const std::string& initial = {});
 
     // Shows the Tab action menu.
     void show_menu(const std::string& title, std::vector<view::widgets::MenuItem> items);

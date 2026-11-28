@@ -113,6 +113,10 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
    `.netshares-part` and are renamed when complete; "Replace" moves the old file aside, moves the new
    one in, then deletes the old one (restoring it if that fails), so a failure never loses both copies.
 7. **File management:** new folder, rename, delete (with confirmation; recursive delete for folders).
+   *Done, pending a device check:* 6 new folder (then selects it), 7 rename (prompt pre-filled), 8 delete
+   (red confirm; folders "and everything in it", deepest first; the cursor stays in place). Names are
+   checked against SMB's rules (no \ / : * ? " < > |, no trailing dot/space) and refused if taken;
+   case-only renames are allowed. On the server only: the local picker has no file management.
 8. **Store release:** our own icon (`assets/images/netshares*.png` are still the Template's), 320×170 screenshots, app-builder.json complete, test on the device, demo video, `czdev publish`.
 
 Later: more `RemoteFs` backends (SFTP via libssh, WebDAV, NFS via libnfs in user space, FTP/FTPS),
