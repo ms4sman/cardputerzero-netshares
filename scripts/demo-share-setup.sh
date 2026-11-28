@@ -36,4 +36,8 @@ $MARK
 EOF
 fi
 testparm -s >/dev/null 2>&1 && echo "config ok"
-systemctl reload smbd || systemctl restart smbd
+if [ -d /run/systemd/system ]; then
+    systemctl reload smbd || systemctl restart smbd
+else
+    smbcontrol smbd reload-config 2>/dev/null || smbd --daemon
+fi

@@ -67,5 +67,14 @@ fi
 
 printf 'nstest-pass\nnstest-pass\n' | smbpasswd -s -a nstest >/dev/null
 testparm -s >/dev/null 2>&1 && echo "config ok"
-systemctl restart smbd
-systemctl is-active smbd
+# With systemd (a normal machine, WSL) restart the service; without it (CI
+# containers) run smbd directly.
+if [ -d /run/systemd/system ]; then
+    systemctl restart smbd
+    systemctl is-active smbd
+else
+    pkill -x smbd 2>/dev/null || true
+    smbd --daemon
+    sleep 1
+    pgrep -x smbd >/dev/null && echo "smbd running"
+fi

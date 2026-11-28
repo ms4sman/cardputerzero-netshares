@@ -1,0 +1,77 @@
+# Builds NetShares and runs its tests on every push and pull request.
+#
+#   desktop: builds the desktop version and runs all tests, including the
+#            live SMB tests against a Samba server started in the job.
+#   device:  cross-builds the arm64 .deb for the CardputerZero and keeps it as
+#            a downloadable artifact of the run.
+#
+# Both run in Debian 13 (trixie) containers: the CardputerZero's own OS base.
+
+name: Build and test
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  desktop:
+    name: Desktop build and tests
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake ninja-build git ca-certificates pkg-config procps \
+            libpng-dev libjpeg-dev libfmt-dev libsdl2-dev libfreetype-dev zlib1g-dev libsmb2-dev \
+            samba smbclient
+
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: |
+          cmake --preset linux-x86-64
+          cmake --build --preset linux-x86-64-dbg
+
+      - name: Start a local Samba test server
+        run: scripts/test-samba-setup.sh
+
+      - name: Run tests
+        env:
+          NETSHARES_TEST_SMB_HOST: localhost
+        run: ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
+
+  device:
+    name: CardputerZero package
+    runs-on: ubuntu-latest
+    container: debian:trixie
+    steps:
+      - name: Install cross-build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential crossbuild-essential-arm64 cmake ninja-build git ca-certificates \
+            dpkg-dev file
+
+      - uses: actions/checkout@v4
+
+      - name: Build the .deb
+        run: cmake --workflow --preset cp0-cross-package
+
+      - name: Check the package
+        run: |
+          deb=$(ls dist/*.deb)
+          dpkg-deb --info "$deb"
+          dpkg-deb --contents "$deb"
+          mkdir -p /tmp/pkg && dpkg-deb -x "$deb" /tmp/pkg
+          file /tmp/pkg/usr/bin/netshares | grep -q aarch64
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: netshares-arm64-deb
+          path: dist/*.deb
+          if-no-files-found: error
