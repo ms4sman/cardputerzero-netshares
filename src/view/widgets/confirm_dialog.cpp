@@ -91,6 +91,18 @@ void ConfirmDialog::build() {
     lv_obj_set_style_text_font(subject_, subject_font, 0);
     lv_obj_set_style_text_color(subject_, lv_color_white(), 0);
 
+    // In place of the subject: a code such as a key fingerprint, in
+    // monospace, on up to two lines (the caller breaks them).
+    const auto* code_font = assets_.load_mono_font(12);
+    code_ = lv_label_create(text_area);
+    lv_obj_set_width(code_, kPanelWidth - 24);
+    lv_obj_set_style_max_height(code_, lv_font_get_line_height(code_font) * 2, 0);
+    lv_label_set_long_mode(code_, LV_LABEL_LONG_CLIP);
+    lv_obj_set_style_text_align(code_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(code_, code_font, 0);
+    lv_obj_set_style_text_color(code_, lv_color_white(), 0);
+    lv_obj_add_flag(code_, LV_OBJ_FLAG_HIDDEN);
+
     // Buttons sized to their labels ("Enter: OK" to "Enter: Download"),
     // centred as a row; with Cancel hidden, OK sits in the middle.
     auto* buttons = lv_obj_create(panel);
@@ -131,6 +143,7 @@ void ConfirmDialog::show(const std::string& prompt,
     }
 
     lv_label_set_text(prompt_, prompt.c_str());
+    lv_obj_add_flag(code_, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(subject_, subject.c_str());
     if (subject.empty()) {
         lv_obj_add_flag(subject_, LV_OBJ_FLAG_HIDDEN);
@@ -145,6 +158,17 @@ void ConfirmDialog::show(const std::string& prompt,
     on_confirm_ = std::move(on_confirm);
     lv_obj_move_foreground(core_obj_);
     lv_obj_remove_flag(core_obj_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ConfirmDialog::show_code(const std::string& prompt,
+                              const std::string& code,
+                              const std::string& confirm_label,
+                              bool destructive,
+                              std::function<void()> on_confirm,
+                              bool show_cancel) {
+    show(prompt, "", confirm_label, destructive, std::move(on_confirm), show_cancel);
+    lv_label_set_text(code_, code.c_str());
+    lv_obj_remove_flag(code_, LV_OBJ_FLAG_HIDDEN);
 }
 
 void ConfirmDialog::hide() {

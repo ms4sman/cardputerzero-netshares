@@ -1,7 +1,7 @@
 # NetShares
 
-Browse SMB network shares from an M5Stack CardputerZero, and move files between them and the device,
-without pulling the SD card or going through a phone.
+Browse SMB network shares and SFTP servers from an M5Stack CardputerZero, and move files between them
+and the device, without pulling the SD card or going through a phone.
 
 ![Server list](screenshot/servers.png) ![Browsing a share](screenshot/browse.png)
 ![Downloading a folder](screenshot/transfer.png) ![Choosing files to upload](screenshot/upload.png)
@@ -9,8 +9,13 @@ without pulling the SD card or going through a phone.
 ## What it does
 
 - **Servers:** save SMB servers (a NAS, Unraid, TrueNAS, Synology, or a Windows or macOS computer)
-  with a login or guest access. Passwords can be remembered or asked for each time.
-- **Browse:** list a server's shares and browse their folders, sorted by name, size or date.
+  with a login or guest access, and SFTP servers (anything with SSH: a Raspberry Pi, a Linux machine,
+  most NASes) with a password. Passwords can be remembered or asked for each time.
+- **Browse:** list a server's shares and browse their folders, sorted by name, size or date. An SFTP
+  server opens at your home folder, or a folder you choose.
+- **Server keys (SFTP):** the first connection shows the server's key fingerprint to check and trust,
+  as `ssh` does; keys you already trust in `~/.ssh/known_hosts` count too. If a server's key ever
+  changes, NetShares refuses to connect and warns you.
 - **Download** files and whole folders to `~/Downloads/NetShares` on the CardputerZero, or to another
   folder you choose (Tab on the server list).
 - **Upload** files and folders from the CardputerZero into the folder you're browsing.
@@ -21,13 +26,12 @@ without pulling the SD card or going through a phone.
   Files that already exist get one question for all: keep both, replace or skip.
 
 NetShares speaks SMB 2 and 3 itself (through [libsmb2](https://github.com/sahlberg/libsmb2)), including
-shares that require SMB 3 encryption. Nothing is mounted and it never needs root.
+shares that require SMB 3 encryption, and SFTP through [libssh](https://www.libssh.org/). Nothing is
+mounted and it never needs root.
 
 ### Planned
 
-SMB comes first. The app is built so other protocols can be added alongside it later:
-
-- **SFTP**: for any NAS or Linux machine with SSH
+- **SFTP key files**: log in with an SSH key from `~/.ssh` instead of a password
 - **WebDAV**: Nextcloud and similar, plus NAS WebDAV servers
 - **NFS**: through a user-space client, so still no root
 - **FTP / FTPS**
@@ -38,17 +42,17 @@ SMB comes first. The app is built so other protocols can be added alongside it l
 | --- | --- | --- |
 | `F` `X` / arrows | Move | Move (hold to scroll) |
 | `Enter` | Connect | Open a folder / download a file |
-| `Esc` | Hold to exit | Up a folder, then back to the shares |
+| `Esc` | Hold to exit | Up a folder, then back to the shares (SFTP: the servers) |
 | `4` | Connect | Download |
 | `5` | Add a server | Upload into this folder |
 | `6` | Edit server | New folder |
 | `7` | | Rename |
 | `8` | Delete server | Delete |
-| `Tab` | | Sort, hidden files, details, refresh |
+| `Tab` | Settings (download folder) | Sort, hidden files, details, refresh |
 | `Fn`+`H` | Help for the current screen | Help for the current screen |
 
-In the server form, type into the fields and use `Tab` to move between them, `Space` to tick a box,
-`Enter` to save and `Esc` to cancel.
+In the server form, choose SMB or SFTP on the Type row (`Space`), type into the fields and use `Tab` to
+move between them, `Space` to tick a box, `Enter` to save and `Esc` to cancel.
 
 ## Install
 
@@ -56,7 +60,9 @@ From the CardputerZero Store (once published), or build it yourself: see [docs/B
 
 Saved servers are stored in `~/.config/netshares/servers.conf`, readable only by your user. Remembered
 passwords are kept there in plain text, protected by the file permissions; turn off "Remember password"
-on a server to be asked each time instead.
+on a server to be asked each time instead. Trusted SFTP server keys are kept in
+`~/.config/netshares/known_hosts`; to forget one (after reinstalling a server), edit the server and
+press `Space` on its Key row.
 
 ## Heads up: this is vibe coded
 

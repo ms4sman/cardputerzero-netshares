@@ -76,6 +76,11 @@ protected:
                  bool destructive,
                  std::function<void()> on_confirm);
 
+    // Like confirm(), showing `code` (e.g. a key fingerprint) in monospace.
+    // `show_cancel` false: only the confirm button (Esc still closes it).
+    void confirm_code(const std::string& prompt, const std::string& code, const std::string& confirm_label,
+                      bool destructive, std::function<void()> on_confirm, bool show_cancel = true);
+
     // Information box with just OK.
     void inform(const std::string& line, const std::string& subject);
 

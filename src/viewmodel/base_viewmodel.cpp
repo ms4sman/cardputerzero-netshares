@@ -5,6 +5,7 @@
 #include "base_viewmodel.h"
 
 #include "server_store.h"
+#include "known_hosts.h"
 #include "settings.h"
 
 #include <utility>
@@ -179,6 +180,11 @@ std::string BaseViewModel::save_server(const model::ServerConfig& server) {
     if (!cleaned.remember_password) {
         cleaned.password.clear();
     }
+    if (cleaned.is_sftp()) {  // SMB-only settings
+        cleaned.guest = false;
+        cleaned.domain.clear();
+    }
+    cleaned.accepted_host_key.clear();
 
     const int index = model_.editing_index();
     if (index >= 0) {
@@ -213,10 +219,12 @@ void BaseViewModel::begin_connect(std::size_t index, const std::string& password
         server.password = password;
     }
     // A server saved with a share opens straight into it; Esc from its top
-    // folder still reaches the share list.
+    // folder still reaches the share list. SFTP servers always open in the
+    // browser, at their folder (or the home folder).
     const std::string share = server.share;
+    const bool sftp = server.is_sftp();
     model_.set_active_server(std::move(server));
-    if (!share.empty()) {
+    if (sftp || !share.empty()) {
         open_share(share);
     } else {
         set_page(model::AppPage::Shares);
@@ -233,7 +241,38 @@ void BaseViewModel::open_share(const std::string& share) {
 }
 
 void BaseViewModel::back_to_shares() {
+    // SFTP servers have no share list: back to the servers.
+    if (model_.active_server().is_sftp()) {
+        show_servers();
+        return;
+    }
     set_page(model::AppPage::Shares);
+}
+
+void BaseViewModel::accept_host_key(const std::string& fingerprint) {
+    model::ServerConfig server = model_.active_server();
+    server.accepted_host_key = fingerprint;
+    model_.set_active_server(std::move(server));
+}
+
+bool BaseViewModel::has_saved_host_key(const model::ServerConfig& server) const {
+    std::string host;
+    uint16_t port = 0;
+    return server.is_sftp() && model::split_host_port(server.host, host, port, model::default_port(server.type)) &&
+           model::has_known_host(model::known_hosts_path(), host, port);
+}
+
+std::string BaseViewModel::forget_host_key(const model::ServerConfig& server) {
+    std::string host;
+    uint16_t port = 0;
+    if (!model::split_host_port(server.host, host, port, model::default_port(server.type))) {
+        return "Port must be a number from 1 to 65535";
+    }
+    std::string error;
+    if (!model::forget_known_host(model::known_hosts_path(), host, port, error)) {
+        return "Couldn't forget the key: " + error;
+    }
+    return {};
 }
 
 const std::string& BaseViewModel::active_share() const { return model_.active_share(); }

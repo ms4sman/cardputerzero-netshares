@@ -20,9 +20,13 @@ std::string trimmed(const std::string& text) {
 
 } // namespace
 
-bool split_host_port(const std::string& text, std::string& host, uint16_t& port) {
+uint16_t default_port(ServerType type) {
+    return type == ServerType::Sftp ? 22 : 445;
+}
+
+bool split_host_port(const std::string& text, std::string& host, uint16_t& port, uint16_t default_port) {
     const std::string value = trimmed(text);
-    port = 445;
+    port = default_port;
 
     const auto colon = value.rfind(':');
     // A second colon means an IPv6 literal without a port; leave it whole.
@@ -61,6 +65,16 @@ std::string validate(const ServerConfig& config) {
     }
     if (host.find_first_of(" \t/\\") != std::string::npos) {
         return "Host can't contain spaces or slashes";
+    }
+    if (config.is_sftp()) {
+        // The folder can be a path ("Music", "/srv/media").
+        if (config.share.find_first_of("\r\n") != std::string::npos) {
+            return "The folder can't contain line breaks";
+        }
+        if (trimmed(config.username).empty()) {
+            return "Enter a username";
+        }
+        return {};
     }
     if (config.share.find_first_of("/\\") != std::string::npos) {
         return "Share is just the share name, without slashes";

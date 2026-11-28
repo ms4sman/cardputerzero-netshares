@@ -12,6 +12,7 @@
  * "\n"):
  *
  *   [server]
+ *   type=smb            (or sftp; files without it are SMB)
  *   name=Tower
  *   host=tower
  *   ...

@@ -112,7 +112,7 @@ void BrowserScreen::build_content(lv_obj_t* content) {
 // --- Listing ------------------------------------------------------------------
 
 void BrowserScreen::update_title() {
-    const std::string remote_location = remote::location_title(view_model().active_share(), path_);
+    const std::string remote_location = location();
     if (!picking_) {
         view_model().set_title(remote_location.c_str());
         return;
@@ -148,17 +148,75 @@ void BrowserScreen::load(const std::string& select_name) {
                 error = retry_error;
             }
         }
-        return [this, alive, generation, ok, error, select_name, entries = std::move(entries)]() mutable {
+        const remote::HostKeyProblem problem = ok ? remote::HostKeyProblem{} : fs.host_key_problem();
+        return [this, alive, generation, ok, error, problem, select_name, entries = std::move(entries)]() mutable {
             if (alive.expired() || generation != generation_) {
                 return;  // screen gone, or the user has moved on
             }
             if (ok) {
                 show_entries(std::move(entries), select_name);
+            } else if (problem.kind != remote::HostKeyProblem::Kind::None) {
+                handle_host_key(problem, select_name);
             } else {
                 show_error(error);
             }
         };
     });
+}
+
+namespace {
+
+// "ssh-ed25519" -> "ED25519", as `ssh-keygen -l` shows it.
+std::string key_type_name(const std::string& type) {
+    if (type == "ssh-ed25519") return "ED25519";
+    if (type.rfind("ecdsa", 0) == 0) return "ECDSA";
+    if (type == "ssh-rsa" || type.rfind("rsa-", 0) == 0) return "RSA";
+    return type;
+}
+
+// "SHA256:<43 characters>" on two lines for the dialog.
+std::string fingerprint_lines(const std::string& fingerprint) {
+    const std::size_t split = 7 + (fingerprint.size() - 7) / 2;  // after "SHA256:" and half the rest
+    return fingerprint.size() > 32 ? fingerprint.substr(0, split) + "\n" + fingerprint.substr(split) : fingerprint;
+}
+
+} // namespace
+
+std::string BrowserScreen::location() {
+    // An SFTP server opened at the home folder has no share name: use the
+    // server's name.
+    const std::string& share = view_model().active_share();
+    return remote::location_title(share.empty() ? view_model().active_server().display_name() : share, path_);
+}
+
+remote::Protocol BrowserScreen::protocol() {
+    return view_model().active_server().is_sftp() ? remote::Protocol::Sftp : remote::Protocol::Smb;
+}
+
+// The SFTP server's key is unknown (ask whether to trust it) or has changed
+// (refuse, with a warning). See docs/SFTP.md, "Host keys".
+void BrowserScreen::handle_host_key(const remote::HostKeyProblem& problem, const std::string& select_name) {
+    const std::string host = view_model().active_server().display_name();
+    const std::string type = key_type_name(problem.key_type);
+    if (problem.kind == remote::HostKeyProblem::Kind::Unknown) {
+        show_error("Not connected: the server's key isn't trusted yet");
+        confirm_code("First connection to " + host + ". Trust its " + type + " key?",
+                     fingerprint_lines(problem.fingerprint), "Trust", false,
+                     [this, fingerprint = problem.fingerprint, select_name]() {
+                         view_model().accept_host_key(fingerprint);
+                         load(select_name);
+                     });
+        return;
+    }
+    show_error("Not connected: the server's key has changed");
+    confirm_code(host + "'s key has changed! This may not be your server.",
+                 fingerprint_lines(problem.fingerprint), "OK", true,
+                 [this]() {
+                     view_model().back_to_shares();
+                     toast().show("If the server was reinstalled, edit it (6) and forget its saved key",
+                                  view::widgets::ToastTone::Warning, 6000);
+                 },
+                 false);
 }
 
 std::string BrowserScreen::local_dir() const {
@@ -443,7 +501,7 @@ void BrowserScreen::show_actions() {
                      }});
     items.push_back({view::ICON_REFRESH, "Refresh", "", [this]() { reload_current(); }});
     const std::string title =
-        picking_ ? "Upload from ~" : remote::location_title(view_model().active_share(), path_);
+        picking_ ? "Upload from ~" : location();
     show_menu(title, std::move(items));
 }
 
@@ -624,7 +682,7 @@ void BrowserScreen::start_upload() {
     const std::string remote_dir = remote::join_path(path_);
     const std::vector<remote::Entry> selection{*entry};
     const std::string name = entry->name;
-    const std::string destination = remote::location_title(view_model().active_share(), path_);
+    const std::string destination = location();
 
     prepare(
         name,
@@ -680,9 +738,9 @@ void BrowserScreen::start_upload() {
 
 void BrowserScreen::new_folder() {
     const std::string dir = remote::join_path(path_);
-    ask_text("New folder in " + remote::location_title(view_model().active_share(), path_), false,
+    ask_text("New folder in " + location(), false,
              [this, dir](const std::string& name) {
-                 if (const auto problem = remote::validate_name(name); !problem.empty()) {
+                 if (const auto problem = remote::validate_name(name, protocol()); !problem.empty()) {
                      inform(problem, name);
                      return;
                  }
@@ -712,7 +770,7 @@ void BrowserScreen::rename_selected() {
             if (new_name == old_name) {
                 return;
             }
-            if (const auto problem = remote::validate_name(new_name); !problem.empty()) {
+            if (const auto problem = remote::validate_name(new_name, protocol()); !problem.empty()) {
                 inform(problem, new_name);
                 return;
             }

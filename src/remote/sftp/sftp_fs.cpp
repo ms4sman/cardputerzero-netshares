@@ -11,8 +11,11 @@
  * waiting for each request's answer before sending the next costs a network
  * round trip per chunk. See docs/SFTP.md, "Speed".
  *
- * Host keys: the caller passes the key it expects (ConnectParams::host_key);
- * anything else fails. Phase 3 adds known_hosts and the trust dialog.
+ * Host keys are checked like OpenSSH does, against NetShares' known_hosts
+ * and the user's ~/.ssh/known_hosts (SftpOptions). An unknown key stops the
+ * connection with host_key_problem() set, so the UI can ask; once the user
+ * trusts it, the next connect() passes it as ConnectParams::host_key and it
+ * is saved. A changed key is always refused.
  */
 
 #include "error_text.h"
@@ -325,6 +328,8 @@ public:
 
     Protocol protocol() const override { return Protocol::Sftp; }
 
+    HostKeyProblem host_key_problem() const override { return problem_; }
+
     bool list_shares(const ConnectParams&, std::vector<ShareInfo>&, std::string& error) override {
         error = "SFTP servers have no shares";
         return false;
@@ -332,6 +337,7 @@ public:
 
     bool connect(const ConnectParams& params, std::string& error) override {
         disconnect();
+        problem_ = HostKeyProblem{};
         host_ = params.host;
 
         session_ = ssh_new();
@@ -348,6 +354,13 @@ public:
         ssh_options_set(session_, SSH_OPTIONS_TIMEOUT, &timeout);
         // Only what the server entry says: ignore ~/.ssh/config and /etc/ssh.
         ssh_options_set(session_, SSH_OPTIONS_PROCESS_CONFIG, &no);
+        // Trusted keys: our file (read and added to) and the user's own (read
+        // only). Without them, /dev/null: libssh's defaults would use
+        // ~/.ssh/known_hosts and /etc/ssh/ssh_known_hosts.
+        const std::string known = options_.known_hosts.empty() ? "/dev/null" : options_.known_hosts;
+        const std::string user_known = options_.user_known_hosts.empty() ? "/dev/null" : options_.user_known_hosts;
+        ssh_options_set(session_, SSH_OPTIONS_KNOWNHOSTS, known.c_str());
+        ssh_options_set(session_, SSH_OPTIONS_GLOBAL_KNOWNHOSTS, user_known.c_str());
         const std::string ciphers = options_.ciphers.empty() ? kDefaultCiphers : options_.ciphers;
         if (ssh_options_set(session_, SSH_OPTIONS_CIPHERS_C_S, ciphers.c_str()) < 0 ||
             ssh_options_set(session_, SSH_OPTIONS_CIPHERS_S_C, ciphers.c_str()) < 0) {
@@ -566,6 +579,10 @@ public:
     }
 
 private:
+    // Checks the server's key against the known_hosts files, as OpenSSH does.
+    // Known and matching: go ahead. Unknown: go ahead only if the user just
+    // approved exactly this key (params.host_key), saving it. Changed (or
+    // known with a different key type): always refuse.
     bool check_host_key(const ConnectParams& params, std::string& error) {
         ssh_key key = nullptr;
         if (ssh_get_server_publickey(session_, &key) != SSH_OK) {
@@ -575,6 +592,8 @@ private:
         unsigned char* hash = nullptr;
         size_t hash_length = 0;
         const int rc = ssh_get_publickey_hash(key, SSH_PUBLICKEY_HASH_SHA256, &hash, &hash_length);
+        const char* type_name = ssh_key_type_to_char(ssh_key_type(key));
+        const std::string key_type = type_name ? type_name : "";
         ssh_key_free(key);
         if (rc != SSH_OK) {
             error = "Can't read the server's host key";
@@ -585,16 +604,32 @@ private:
         const std::string actual = fingerprint ? fingerprint : "";
         ssh_string_free_char(fingerprint);
 
-        // Phase 3 replaces this with known_hosts and the trust dialog.
-        if (params.host_key.empty()) {
-            error = "Unknown host key " + actual;
-            return false;
+        switch (ssh_session_is_known_server(session_)) {
+            case SSH_KNOWN_HOSTS_OK:
+                return true;
+            case SSH_KNOWN_HOSTS_CHANGED:
+            case SSH_KNOWN_HOSTS_OTHER:
+                problem_ = {HostKeyProblem::Kind::Changed, actual, key_type};
+                error = "The server's key has changed";
+                return false;
+            case SSH_KNOWN_HOSTS_UNKNOWN:
+            case SSH_KNOWN_HOSTS_NOT_FOUND:
+                if (!params.host_key.empty() && params.host_key == actual) {
+                    // Saving can fail (a read-only home): the connection
+                    // still goes ahead, and the next one asks again.
+                    if (!options_.known_hosts.empty()) {
+                        ssh_session_update_known_hosts(session_);
+                    }
+                    return true;
+                }
+                problem_ = {HostKeyProblem::Kind::Unknown, actual, key_type};
+                error = "Unknown host key " + actual;
+                return false;
+            case SSH_KNOWN_HOSTS_ERROR:
+            default:
+                error = "Can't check the server's key: " + std::string(ssh_get_error(session_));
+                return false;
         }
-        if (params.host_key != actual) {
-            error = "The server's host key has changed (now " + actual + ")";
-            return false;
-        }
-        return true;
     }
 
     bool authenticate(const ConnectParams& params, std::string& error) {
@@ -719,6 +754,7 @@ private:
     std::size_t read_chunk_{kDefaultChunk};
     std::size_t write_chunk_{kDefaultChunk};
     ConnectParams params_;
+    HostKeyProblem problem_;
 };
 
 } // namespace

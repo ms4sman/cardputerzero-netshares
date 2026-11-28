@@ -100,6 +100,16 @@ void BaseScreen::confirm(const std::string& prompt,
     dialog_->show(prompt, subject, confirm_label, destructive, std::move(on_confirm));
 }
 
+void BaseScreen::confirm_code(const std::string& prompt,
+                              const std::string& code,
+                              const std::string& confirm_label,
+                              bool destructive,
+                              std::function<void()> on_confirm,
+                              bool show_cancel) {
+    context_.toast.hide();
+    dialog_->show_code(prompt, code, confirm_label, destructive, std::move(on_confirm), show_cancel);
+}
+
 void BaseScreen::inform(const std::string& line, const std::string& subject) {
     context_.toast.hide();
     dialog_->show(line, subject, "OK", false, nullptr, false);

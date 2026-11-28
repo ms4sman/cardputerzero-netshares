@@ -49,7 +49,9 @@ void ServersScreen::reload() {
         view::widgets::ListItem item;
         item.icon = view::ICON_SERVER;
         item.text = server.display_name();
-        if (!server.share.empty()) {
+        if (server.is_sftp()) {
+            item.detail = "sftp";
+        } else if (!server.share.empty()) {
             item.detail = server.share;
         } else if (!server.name.empty()) {
             item.detail = server.host;

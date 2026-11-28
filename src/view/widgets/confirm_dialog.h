@@ -35,6 +35,14 @@ public:
               bool destructive,
               std::function<void()> on_confirm,
               bool show_cancel = true);
+    // Like show(), with `code` (e.g. a key fingerprint, at most two lines,
+    // broken with a newline) in monospace in place of the subject.
+    void show_code(const std::string& prompt,
+                   const std::string& code,
+                   const std::string& confirm_label,
+                   bool destructive,
+                   std::function<void()> on_confirm,
+                   bool show_cancel = true);
     void hide();
     bool visible() const;
 
@@ -46,6 +54,7 @@ private:
     app::AssetManager& assets_;
     lv_obj_t* prompt_{nullptr};
     lv_obj_t* subject_{nullptr};
+    lv_obj_t* code_{nullptr};
     lv_obj_t* cancel_button_{nullptr};
     lv_obj_t* confirm_button_{nullptr};
     lv_obj_t* confirm_label_{nullptr};

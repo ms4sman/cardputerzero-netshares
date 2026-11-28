@@ -35,16 +35,31 @@ struct ConnectParams {
     std::string password;
     std::string domain;     // SMB only
     bool guest = false;     // SMB only
-    // SFTP: the server's expected host key, as "SHA256:<base64>". Connecting
-    // fails unless the server's key matches.
+    // SFTP: a host key the user has just chosen to trust, as "SHA256:<base64>".
+    // If the server's key is unknown and matches it, it's saved as trusted
+    // and the connection goes ahead. It never overrides a changed key. Not
+    // part of the connection's identity (operator== ignores it).
     std::string host_key;
 
     bool operator==(const ConnectParams& other) const {
         return protocol == other.protocol && host == other.host && port == other.port && share == other.share &&
                username == other.username && password == other.password && domain == other.domain &&
-               guest == other.guest && host_key == other.host_key;
+               guest == other.guest;
     }
     bool operator!=(const ConnectParams& other) const { return !(*this == other); }
+};
+
+// Why the last SFTP connect() stopped at the server's key, so the UI can ask
+// the user (Unknown) or warn them (Changed) instead of just showing an error.
+struct HostKeyProblem {
+    enum class Kind {
+        None,
+        Unknown,  // never seen: ask whether to trust it
+        Changed,  // differs from the saved key: refuse, warn
+    };
+    Kind kind = Kind::None;
+    std::string fingerprint;  // the server's key now: "SHA256:<base64>"
+    std::string key_type;     // e.g. "ssh-ed25519"
 };
 
 struct ShareInfo {
@@ -95,6 +110,8 @@ public:
 
     // Connects to params.share. Replaces any existing connection.
     virtual bool connect(const ConnectParams& params, std::string& error) = 0;
+    // After a failed connect(): whether it stopped at the server's host key.
+    virtual HostKeyProblem host_key_problem() const { return {}; }
     virtual void disconnect() = 0;
     virtual bool connected() const = 0;
     // True if connected with exactly these parameters (same server, share
@@ -135,13 +152,18 @@ struct SftpOptions {
     std::string ciphers;
     // Requests kept in flight while reading or writing. 1 = one at a time.
     std::size_t read_ahead = 16;
+    // Trusted host keys, OpenSSH format. `known_hosts` is NetShares' own
+    // file: checked, and newly trusted keys are added to it. `user_known_hosts`
+    // (the user's ~/.ssh/known_hosts) is only read. Empty: not used.
+    std::string known_hosts;
+    std::string user_known_hosts;
 };
 
 std::unique_ptr<RemoteFs> make_sftp_fs(const SftpOptions& options = {});
 
 // What the app uses: one RemoteFs that connects with the backend named by
 // ConnectParams::protocol and sends every later call to it.
-std::unique_ptr<RemoteFs> make_remote_fs();
+std::unique_ptr<RemoteFs> make_remote_fs(const SftpOptions& sftp_options = {});
 std::unique_ptr<RemoteFs> make_routing_fs(std::unique_ptr<RemoteFs> smb, std::unique_ptr<RemoteFs> sftp);
 
 } // namespace remote

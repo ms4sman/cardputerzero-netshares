@@ -897,16 +897,68 @@ void test_sftp(const std::string& host, uint16_t port, const std::string& host_k
     login.share = server_root.string();  // the start folder
     login.host_key = host_key;
 
-    // Host keys: none given, or a different one, refuses to connect.
+    // Without known_hosts files: an unapproved key (none, or another one)
+    // stops at the key, reporting the server's real fingerprint.
     {
         auto no_key = login;
         no_key.host_key.clear();
         CHECK(!fs->connect(no_key, error));
         CHECK(error.rfind("Unknown host key SHA256:", 0) == 0);
+        auto problem = fs->host_key_problem();
+        CHECK(problem.kind == remote::HostKeyProblem::Kind::Unknown);
+        CHECK(problem.fingerprint == host_key && problem.key_type == "ssh-ed25519");
         auto wrong_key = login;
         wrong_key.host_key = "SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
         CHECK(!fs->connect(wrong_key, error));
-        CHECK(contains(error, "host key has changed"));
+        CHECK(fs->host_key_problem().kind == remote::HostKeyProblem::Kind::Unknown);
+    }
+
+    // With known_hosts files, as the app uses them.
+    {
+        const fsys::path dir = fsys::temp_directory_path() / "netshares-known-hosts";
+        fsys::remove_all(dir);
+        fsys::create_directories(dir);
+        remote::SftpOptions options;
+        options.known_hosts = (dir / "known_hosts").string();
+        options.user_known_hosts = (dir / "user_known_hosts").string();
+        auto app_fs = remote::make_remote_fs(options);
+        auto plain = login;
+        plain.host_key.clear();
+        const std::string name = port == 22 ? host : "[" + host + "]:" + std::to_string(port);
+
+        // Unknown: refused, nothing saved.
+        CHECK(!app_fs->connect(plain, error));
+        CHECK(app_fs->host_key_problem().kind == remote::HostKeyProblem::Kind::Unknown);
+        CHECK(!fsys::exists(options.known_hosts));
+
+        // Approved: connects, and the key is saved under host:port.
+        CHECK(app_fs->connect(login, error));
+        CHECK(app_fs->host_key_problem().kind == remote::HostKeyProblem::Kind::None);
+        const std::string saved = read_file(options.known_hosts);
+        CHECK(saved.rfind(name + " ssh-ed25519 ", 0) == 0);
+
+        // Known now: no approval needed.
+        CHECK(app_fs->connect(plain, error));
+
+        // Changed: a different saved key refuses, even with the right approval.
+        const std::string other_key = "AAAAC3NzaC1lZDI1NTE5AAAAIAAA" + std::string(40, 'A');
+        write_file(options.known_hosts, name + " ssh-ed25519 " + other_key + "\n");
+        CHECK(!app_fs->connect(login, error));
+        auto problem = app_fs->host_key_problem();
+        CHECK(problem.kind == remote::HostKeyProblem::Kind::Changed && problem.fingerprint == host_key);
+        CHECK(error == "The server's key has changed");
+        CHECK(read_file(options.known_hosts) == name + " ssh-ed25519 " + other_key + "\n");  // untouched
+
+        // Trusted in the user's own file only: connects, and nothing is
+        // written to either file.
+        fsys::remove(options.known_hosts);
+        write_file(options.user_known_hosts, saved);
+        CHECK(app_fs->connect(plain, error));
+        CHECK(!fsys::exists(options.known_hosts));
+        CHECK(read_file(options.user_known_hosts) == saved);
+
+        app_fs->disconnect();
+        fsys::remove_all(dir);
     }
 
     auto wrong = login;

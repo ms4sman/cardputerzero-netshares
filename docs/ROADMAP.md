@@ -12,7 +12,7 @@ with the basic file operations anyone would expect. It doesn't need to be fancy.
 | Base | CardputerZero Template (C++17, LVGL 9.5, CMake) | Official starting point; matches the store's packaging checks and the look of the official apps. |
 | SMB implementation | libsmb2, in user space | Apps must not run as root, which rules out `mount -t cifs`. libsmb2 is small, supports SMB 2/3 including SMB 3 encryption, and can list shares. |
 | libsmb2 delivery | `Depends: libsmb2-6` (Debian 13 main, version 6.2) | Installed automatically by apt; nothing bundled. LGPL-2.1, linked dynamically. Cross builds fetch the arm64 packages from Debian with pinned SHA-256. |
-| Protocol scope | SMB only for v1, behind a `RemoteFs` interface | SFTP, WebDAV, NFS and FTP/FTPS are planned as later backends, added without touching the UI. |
+| Protocol scope | SMB in 1.0; SFTP from 1.1 (libssh, see [SFTP.md](SFTP.md)); behind a `RemoteFs` interface | WebDAV, NFS and FTP/FTPS can be added as further backends. |
 | Name | NetShares / `netshares`, share code `NSHR` | Generic, so it doesn't lock the app to SMB. The package name and share code are **permanent after the first publish**. |
 | Downloads go to | `~/Downloads/NetShares/` | `~/Downloads` is what other store apps (ZeroSend) use. Changeable with Tab on the server list; saved in `~/.config/netshares/settings.conf`. |
 | Servers | `~/.config/netshares/servers.conf` (store guideline), mode `0600` in a `0700` folder | Remembered passwords are plain text, protected by the file permissions; per-server "Remember password" can turn that off. |
@@ -78,9 +78,11 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
 ## Screens
 
 1. **Servers:** the saved list (empty state: "Press 5 to add one").
-2. **Server edit:** name, host (optionally `host:port`), share (optional), guest access, user, password,
-   remember password, domain.
-3. **Shares:** the server's shares, without hidden and system ones (skipped if the server names a share).
+2. **Server edit:** type (SMB or SFTP), name, host (optionally `host:port`), share or (SFTP) folder,
+   guest access (SMB), user, password, remember password, domain (SMB), saved server key (SFTP: Space
+   forgets it).
+3. **Shares:** the server's shares, without hidden and system ones (skipped if the server names a share,
+   and for SFTP servers).
 4. **Browser:** folders first, type icons, sizes; the upload picker is a mode of this screen, over the
    device's home folder.
 5. **Settings:** one row per setting, its value on a second line (Tab on the server list). For now just
@@ -112,7 +114,8 @@ Guest access is tested against a local Samba server but not yet against Unraid.
 
 ## Later
 
-- More `RemoteFs` backends: SFTP (libssh), WebDAV, NFS (libnfs, user space), FTP/FTPS.
+- SFTP (phases 1–4 done on `dev`; see [SFTP.md](SFTP.md)), then key files for it; WebDAV, NFS (libnfs,
+  user space), FTP/FTPS.
 - Settings: remembered sort order and hidden-file choice.
 - Remove stray `.netshares-part` / `.netshares-old` files left on a server when the app is killed mid-upload
   (the device side is cleaned at startup).

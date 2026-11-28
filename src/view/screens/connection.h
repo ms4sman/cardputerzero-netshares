@@ -15,12 +15,17 @@ namespace screen {
 
 inline remote::ConnectParams connect_params(const model::ServerConfig& server, const std::string& share = {}) {
     remote::ConnectParams params;
-    model::split_host_port(server.host, params.host, params.port);
+    params.protocol = server.is_sftp() ? remote::Protocol::Sftp : remote::Protocol::Smb;
+    model::split_host_port(server.host, params.host, params.port, model::default_port(server.type));
     params.share = share.empty() ? server.share : share;
     params.username = server.username;
     params.password = server.password;
-    params.domain = server.domain;
-    params.guest = server.guest;
+    if (server.is_sftp()) {
+        params.host_key = server.accepted_host_key;
+    } else {
+        params.domain = server.domain;
+        params.guest = server.guest;
+    }
     return params;
 }
 

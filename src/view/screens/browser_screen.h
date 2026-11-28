@@ -46,6 +46,10 @@ private:
     void reload_current();
     void show_entries(std::vector<remote::Entry> entries, const std::string& select_name);
     void show_error(const std::string& message);
+    void handle_host_key(const remote::HostKeyProblem& problem, const std::string& select_name);
+    // The title for the current remote folder ("media/Music", "pi/Music").
+    std::string location();
+    remote::Protocol protocol();  // of the server being browsed
     void apply_view(const std::string& select_name);
     void update_title();
     void update_key_bar();

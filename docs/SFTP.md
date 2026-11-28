@@ -1,6 +1,6 @@
 # SFTP support: design
 
-Status: phases 1 and 2 done (2026-11-28); phase 3 (host keys) next. Target: version 1.1 (passwords), 1.2 (key files).
+Status: phases 1–4 done on `dev` (2026-11-28); phase 5 (release as 1.1) next, after 1.0.x. Key files: 1.2.
 
 ## Goal
 
@@ -67,25 +67,31 @@ The interface stays the same shape. What changes:
   the transfer checks already allow.
 - **Symlinks.** Listings report links; the backend follows each one with `stat` so a link to a folder
   opens like a folder. A broken link shows as a file that fails to open.
-- **Errors.** A new `sftp_error_text` turns SFTP status codes and libssh errors into the same short
-  messages (`Permission denied`, `Not found`, `Wrong user name or password`, `Server not reachable`).
+- **Errors.** `describe_ssh_error` and `describe_sftp_status` turn libssh errors and SFTP status codes
+  into the same short messages as SMB's (`Access denied`, `Not found`, `Wrong username or password`).
 
 ## Host keys (the security-relevant part)
 
 SSH's protection against a spoofed server is the host key check. NetShares does it like OpenSSH:
 
-1. Known keys are saved in `~/.config/netshares/known_hosts` (OpenSSH format, mode `0600`). The
-   user's own `~/.ssh/known_hosts` is read too, so hosts they've already trusted from a terminal
-   aren't asked about again; NetShares never writes to it.
-2. **First connection:** a dialog shows the host and the key's SHA-256 fingerprint
+1. Known keys are saved in `~/.config/netshares/known_hosts` (OpenSSH format, written by libssh). The
+   user's own `~/.ssh/known_hosts` is read too (hashed names included), so hosts they've already
+   trusted from a terminal aren't asked about again; NetShares never writes to it.
+2. **First connection:** a dialog shows the host, the key type and its SHA-256 fingerprint
    (`SHA256:` + 43 characters, on two lines) with "Trust" and "Cancel". Trust saves the key and connects.
-3. **Key changed:** the connection stops with a red warning ("The server's key has changed. This can
-   mean someone is intercepting the connection."). There is no "connect anyway" button. If the change
-   is expected (the server was reinstalled), the server's edit form gets a "Forget saved key" action,
-   after which the first-connection dialog appears again.
+3. **Key changed** (or known with a different key type): the connection stops with a red warning
+   ("…'s key has changed! This may not be your server."). There is no "connect anyway" button. A toast
+   then explains the way out for an expected change (a reinstalled server): the server's edit form has
+   a **Key** row ("Saved · Space: forget"); after forgetting, the first-connection dialog appears again.
+   A key that is only in `~/.ssh/known_hosts` has to be removed there (`ssh-keygen -R host`).
 
-The check runs on the worker thread; the question is posted back to the UI thread like any other
-completion, and the answer resumes or abandons the connection.
+How it works: the backend's connect() checks the key (libssh's `ssh_session_is_known_server`) on the
+worker thread. An unknown or changed key fails the connection and sets `host_key_problem()` with the
+fingerprint; the browser shows the dialog. Trusting stores the fingerprint on the active server for this
+session only, and the next connect passes it as `ConnectParams::host_key`: the backend accepts an
+*unknown* key only if it is exactly that one, and saves it. A changed key is never accepted, approval
+or not. So nothing waits on the user while a connection is half open, and a key that changes between
+the question and the answer is simply asked about again.
 
 ## Logins
 
@@ -101,11 +107,13 @@ shown in errors (the project's existing rule).
 ## UI
 
 - **Server form:** a **Type** row at the top (`SMB` / `SFTP`, Space or Left/Right to switch). Switching
-  relabels Share → Folder, hides Guest and Domain (and shows Key, from 1.2), and changes the host hint ("port 22").
-  The form already has 8 rows and scrolls; one row more is fine.
-- **Server list:** the detail column shows `sftp` or the share as now; the icon stays the same.
-- **Browser, transfers, file operations:** unchanged.
-- **Host-key dialog:** a variant of the confirm dialog with a monospace fingerprint.
+  relabels Share → Folder ("optional: your home folder"), hides Guest and Domain, and shows the
+  **Key** row (saved or not; Space forgets). A key-file row joins it in 1.2.
+- **Server list:** the detail column shows `sftp`; the icon stays the same.
+- **Browser:** opens straight at the folder (no share list); its title is the folder, or the server's
+  name for the home folder; Esc at the top goes back to the server list. Transfers and file operations
+  are unchanged, except that names follow the server's rules.
+- **Host-key dialogs:** a variant of the confirm dialog with the fingerprint in monospace.
 
 ## Testing
 

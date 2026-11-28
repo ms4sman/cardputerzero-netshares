@@ -71,6 +71,7 @@ public:
         return inner_->list_shares(p, s, e);
     }
     bool connect(const remote::ConnectParams& p, std::string& e) override { return inner_->connect(p, e); }
+    remote::HostKeyProblem host_key_problem() const override { return inner_->host_key_problem(); }
     void disconnect() override { inner_->disconnect(); }
     bool connected() const override { return inner_->connected(); }
     bool connected_to(const remote::ConnectParams& p) const override { return inner_->connected_to(p); }

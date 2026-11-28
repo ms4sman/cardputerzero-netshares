@@ -35,6 +35,8 @@ public:
         sftp_->disconnect();
     }
 
+    HostKeyProblem host_key_problem() const override { return active().host_key_problem(); }
+
     bool connected() const override { return active().connected(); }
     bool connected_to(const ConnectParams& params) const override {
         return params.protocol == current_ && active().connected_to(params);
@@ -78,8 +80,8 @@ std::unique_ptr<RemoteFs> make_routing_fs(std::unique_ptr<RemoteFs> smb, std::un
     return std::make_unique<RoutingFs>(std::move(smb), std::move(sftp));
 }
 
-std::unique_ptr<RemoteFs> make_remote_fs() {
-    return make_routing_fs(make_smb_fs(), make_sftp_fs());
+std::unique_ptr<RemoteFs> make_remote_fs(const SftpOptions& sftp_options) {
+    return make_routing_fs(make_smb_fs(), make_sftp_fs(sftp_options));
 }
 
 } // namespace remote

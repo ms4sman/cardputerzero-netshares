@@ -5,6 +5,7 @@
  * or directly: ./build/<preset>/Debug/netshares_model_tests
  */
 
+#include "known_hosts.h"
 #include "server_config.h"
 #include "server_store.h"
 #include "settings.h"
@@ -164,6 +165,73 @@ void test_file_save_and_load() {
     std::filesystem::remove_all(dir);
 }
 
+void test_sftp_servers() {
+    // The type is saved; files from before SFTP (no type) load as SMB.
+    model::ServerConfig sftp = valid_server();
+    sftp.type = model::ServerType::Sftp;
+    sftp.host = "pi:2222";
+    sftp.share = "/srv/media files";
+    sftp.accepted_host_key = "SHA256:never-saved";
+    const std::string text = model::serialize_servers({sftp, valid_server()});
+    CHECK(text.find("type=sftp") != std::string::npos && text.find("type=smb") != std::string::npos);
+    CHECK(text.find("never-saved") == std::string::npos);
+    const auto parsed = model::parse_servers(text);
+    CHECK(parsed.size() == 2 && parsed[0].is_sftp() && !parsed[1].is_sftp());
+    CHECK(parsed.size() == 2 && parsed[0].share == "/srv/media files" && parsed[0].accepted_host_key.empty());
+    const auto old = model::parse_servers("[server]\nhost=tower\nusername=me\n");
+    CHECK(old.size() == 1 && old[0].type == model::ServerType::Smb);
+
+    // Default ports.
+    std::string host;
+    uint16_t port = 0;
+    CHECK(model::default_port(model::ServerType::Sftp) == 22 && model::default_port(model::ServerType::Smb) == 445);
+    CHECK(model::split_host_port("pi", host, port, 22) && host == "pi" && port == 22);
+    CHECK(model::split_host_port("pi:2222", host, port, 22) && port == 2222);
+
+    // Validation: a folder may be a path; a user name is required; no guest.
+    CHECK(model::validate(sftp).empty());
+    auto no_user = sftp;
+    no_user.username = "";
+    no_user.guest = true;
+    CHECK(model::validate(no_user) == "Enter a username");
+    auto smb_path = valid_server();
+    smb_path.share = "media/Movies";
+    CHECK(!model::validate(smb_path).empty());  // SMB shares stay plain names
+}
+
+void test_known_hosts() {
+    CHECK(model::known_host_name("Tower", 22) == "tower");
+    CHECK(model::known_host_name("10.0.0.5", 2222) == "[10.0.0.5]:2222");
+
+    const std::string text =
+        "# comment\n"
+        "tower ssh-ed25519 AAAA1\n"
+        "[tower]:2222 ssh-ed25519 AAAA2\n"
+        "nas,10.0.0.9 ecdsa-sha2-nistp256 AAAA3\n"
+        "|1|hashed=|salt= ssh-ed25519 AAAA4\n"
+        "TOWER ssh-rsa AAAA5\n";
+    CHECK(model::without_known_host(text, "tower", 22) ==
+          "# comment\n[tower]:2222 ssh-ed25519 AAAA2\nnas,10.0.0.9 ecdsa-sha2-nistp256 AAAA3\n"
+          "|1|hashed=|salt= ssh-ed25519 AAAA4\n");
+    CHECK(model::without_known_host(text, "tower", 2222).find("AAAA2") == std::string::npos);
+    CHECK(model::without_known_host(text, "10.0.0.9", 22).find("AAAA3") == std::string::npos);
+    CHECK(model::without_known_host(text, "other", 22) == text);
+
+    const auto dir = std::filesystem::temp_directory_path() / "netshares-known-hosts-model";
+    std::filesystem::remove_all(dir);
+    const auto path = (dir / "known_hosts").string();
+    std::string error;
+    CHECK(!model::has_known_host(path, "tower", 22));
+    CHECK(model::forget_known_host(path, "tower", 22, error));  // no file: fine
+    std::filesystem::create_directories(dir);
+    std::ofstream(path) << text;
+    CHECK(model::has_known_host(path, "tower", 22) && model::has_known_host(path, "Tower", 2222));
+    CHECK(!model::has_known_host(path, "tower", 2200));
+    CHECK(model::forget_known_host(path, "tower", 22, error));
+    CHECK(!model::has_known_host(path, "tower", 22) && model::has_known_host(path, "tower", 2222));
+    std::filesystem::remove_all(dir);
+}
+
 void test_settings_round_trip() {
     model::Settings settings;
     CHECK(model::parse_settings(model::serialize_settings(settings)).download_dir.empty());
@@ -244,6 +312,8 @@ int main() {
     test_round_trip();
     test_parse_tolerates_junk();
     test_file_save_and_load();
+    test_sftp_servers();
+    test_known_hosts();
     test_settings_round_trip();
     test_display_path();
     test_resolve_download_dir();

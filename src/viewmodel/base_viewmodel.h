@@ -74,6 +74,15 @@ public:
     // Browsing
     void open_share(const std::string& share);
     void back_to_shares();
+
+    // SFTP host keys
+    // Trust this key for the active server's next connection (the backend
+    // then saves it in NetShares' known_hosts).
+    void accept_host_key(const std::string& fingerprint);
+    // Whether NetShares' known_hosts has a key for this server.
+    bool has_saved_host_key(const model::ServerConfig& server) const;
+    // Removes this server's saved key. Returns an empty string, or a message.
+    std::string forget_host_key(const model::ServerConfig& server);
     const std::string& active_share() const;
     model::SortOrder sort_order() const;
     void set_sort_order(model::SortOrder order);

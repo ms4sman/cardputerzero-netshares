@@ -52,6 +52,7 @@ void ServerEditScreen::build_content(lv_obj_t* content) {
     lv_obj_set_scroll_dir(form, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(form, LV_SCROLLBAR_MODE_OFF);
 
+    build_type_row(form, server.is_sftp());
     build_text_field(form, Name, "Name", "optional", server.name, false);
     build_text_field(form, Host, "Host", "name or IP, e.g. tower", server.host, false);
     build_text_field(form, Share, "Share", "optional: list all shares", server.share, false);
@@ -60,10 +61,11 @@ void ServerEditScreen::build_content(lv_obj_t* content) {
     build_text_field(form, Password, "Password", "", server.password, true);
     build_checkbox(form, RememberPassword, "Remember password", server.remember_password);
     build_text_field(form, Domain, "Domain", "optional", server.domain, false);
+    build_key_row(form);
 
     key_bar().set_hints({{"Tab", "Next"}, {"Enter", "Save"}, {"Esc", "Cancel"}});
 
-    refresh_enabled();
+    set_sftp(server.is_sftp());
     focus(adding ? Host : Name);
 }
 
@@ -102,8 +104,11 @@ void ServerEditScreen::build_text_field(lv_obj_t* form,
     lv_obj_set_style_pad_ver(input, 2, 0);
     lv_obj_set_style_text_color(input, colors.text_disabled, LV_PART_TEXTAREA_PLACEHOLDER);
     lv_obj_set_scrollbar_mode(input, LV_SCROLLBAR_MODE_OFF);
-    // Keys are fed in by handle_key(), not through LVGL focus groups.
+    // Keys are fed in by handle_key(), not through LVGL focus groups. Take it
+    // out of the default group too (the desktop simulator has one): the
+    // group would otherwise move its own focus, and scroll, as rows change.
     lv_obj_remove_flag(input, LV_OBJ_FLAG_CLICK_FOCUSABLE);
+    lv_group_remove_obj(input);
 
     fields_[field] = {row, label, input, false, false};
 }
@@ -124,6 +129,93 @@ void ServerEditScreen::build_checkbox(lv_obj_t* form, Field field, const char* t
     set_checked(field, checked);
 }
 
+// "Type   SMB   SFTP": the chosen one in the accent colour.
+void ServerEditScreen::build_type_row(lv_obj_t* form, bool sftp) {
+    const auto colors = view::palette(view_model().is_dark_mode());
+    auto* row = make_row(form);
+
+    auto* label = lv_label_create(row);
+    lv_label_set_text(label, "Type");
+    lv_obj_set_style_text_font(label, assets().load_standard_font(12), 0);
+    lv_obj_set_style_text_color(label, colors.text_disabled, 0);
+    lv_obj_align(label, LV_ALIGN_LEFT_MID, kLabelX, 0);
+
+    const auto* font = assets().load_standard_font(13, app::StandardFontWeight::Bold);
+    type_smb_ = lv_label_create(row);
+    lv_label_set_text(type_smb_, "SMB");
+    lv_obj_set_style_text_font(type_smb_, font, 0);
+    lv_obj_align(type_smb_, LV_ALIGN_LEFT_MID, kInputX + 6, 0);
+    type_sftp_ = lv_label_create(row);
+    lv_label_set_text(type_sftp_, "SFTP");
+    lv_obj_set_style_text_font(type_sftp_, font, 0);
+    lv_obj_align(type_sftp_, LV_ALIGN_LEFT_MID, kInputX + 56, 0);
+
+    fields_[Type] = {row, label, type_smb_, true, sftp};
+}
+
+// "Key   Saved · Space: forget" (SFTP only).
+void ServerEditScreen::build_key_row(lv_obj_t* form) {
+    const auto colors = view::palette(view_model().is_dark_mode());
+    auto* row = make_row(form);
+
+    auto* label = lv_label_create(row);
+    lv_label_set_text(label, "Key");
+    lv_obj_set_style_text_font(label, assets().load_standard_font(12), 0);
+    lv_obj_set_style_text_color(label, colors.text_disabled, 0);
+    lv_obj_align(label, LV_ALIGN_LEFT_MID, kLabelX, 0);
+
+    auto* status = lv_label_create(row);
+    lv_obj_set_style_text_font(status, assets().load_standard_font(13), 0);
+    lv_obj_align(status, LV_ALIGN_LEFT_MID, kInputX + 6, 0);
+
+    fields_[HostKey] = {row, label, status, true, false};
+}
+
+// Switches the form between SMB and SFTP: the Type row's highlight, the
+// Share/Folder label, which rows show, and the saved-key status.
+void ServerEditScreen::set_sftp(bool sftp) {
+    sftp_ = sftp;
+    fields_[Type].checked = sftp;
+    const auto colors = view::palette(view_model().is_dark_mode());
+    lv_obj_set_style_text_color(type_smb_, sftp ? colors.text_disabled : colors.primary, 0);
+    lv_obj_set_style_text_color(type_sftp_, sftp ? colors.primary : colors.text_disabled, 0);
+
+    lv_label_set_text(fields_[Share].label, sftp ? "Folder" : "Share");
+    lv_textarea_set_placeholder_text(fields_[Share].input,
+                                     sftp ? "optional: your home folder" : "optional: list all shares");
+    refresh_enabled();
+}
+
+// The server as the form describes it now (for saving, and for the Key row,
+// which follows the host as it's typed).
+model::ServerConfig ServerEditScreen::server_from_fields() const {
+    model::ServerConfig server;
+    server.type = sftp_ ? model::ServerType::Sftp : model::ServerType::Smb;
+    server.name = text_of(fields_[Name].input);
+    server.host = text_of(fields_[Host].input);
+    server.share = text_of(fields_[Share].input);
+    server.guest = fields_[Guest].checked;
+    server.username = text_of(fields_[Username].input);
+    server.password = text_of(fields_[Password].input);
+    server.remember_password = fields_[RememberPassword].checked;
+    server.domain = text_of(fields_[Domain].input);
+    return server;
+}
+
+void ServerEditScreen::confirm_forget_key() {
+    const model::ServerConfig server = server_from_fields();
+    confirm("Forget the saved key? The next connection asks again.", server.host, "Forget", true,
+            [this, server]() {
+                if (const auto error = view_model().forget_host_key(server); !error.empty()) {
+                    toast().show(error, view::widgets::ToastTone::Error, 3200);
+                } else {
+                    toast().show("Saved key forgotten", view::widgets::ToastTone::Success);
+                }
+                refresh_enabled();
+                move_focus(-1);  // the Key row is now disabled
+            });
+}
+
 void ServerEditScreen::set_checked(Field field, bool checked) {
     auto& widgets = fields_[field];
     widgets.checked = checked;
@@ -132,8 +224,24 @@ void ServerEditScreen::set_checked(Field field, bool checked) {
     lv_obj_set_style_text_color(widgets.input, checked ? colors.primary : colors.text_disabled, 0);
 }
 
+// Rows that belong to the other protocol are hidden, not just dimmed.
+bool ServerEditScreen::field_visible(std::size_t field) const {
+    switch (field) {
+        case Guest:
+        case Domain:
+            return !sftp_;
+        case HostKey:
+            return sftp_;
+        default:
+            return true;
+    }
+}
+
 bool ServerEditScreen::field_enabled(std::size_t field) const {
-    const bool guest = fields_[Guest].checked;
+    if (!field_visible(field)) {
+        return false;
+    }
+    const bool guest = !sftp_ && fields_[Guest].checked;
     switch (field) {
         case Username:
         case RememberPassword:
@@ -141,13 +249,24 @@ bool ServerEditScreen::field_enabled(std::size_t field) const {
             return !guest;
         case Password:
             return !guest && fields_[RememberPassword].checked;
+        case HostKey:
+            return key_saved_;
         default:
             return true;
     }
 }
 
 void ServerEditScreen::refresh_enabled() {
+    if (sftp_) {
+        key_saved_ = view_model().has_saved_host_key(server_from_fields());
+        lv_label_set_text(fields_[HostKey].input, key_saved_ ? "Saved  \xC2\xB7  Space: forget" : "Not saved yet");
+    }
     for (std::size_t i = 0; i < fields_.size(); ++i) {
+        if (field_visible(i)) {
+            lv_obj_remove_flag(fields_[i].row, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            lv_obj_add_flag(fields_[i].row, LV_OBJ_FLAG_HIDDEN);
+        }
         lv_obj_set_style_opa(fields_[i].row, field_enabled(i) ? LV_OPA_COVER : LV_OPA_40, 0);
     }
 }
@@ -243,6 +362,22 @@ bool ServerEditScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
     }
 
     auto& widgets = fields_[focused_];
+    if (focused_ == Type) {
+        // Space, or Left/Right (Z/C too: this row isn't text entry).
+        if (phase == platform::KeyPhase::Press &&
+            (key == ' ' || platform::is_left(key, false) || platform::is_right(key, false))) {
+            set_sftp(!sftp_);
+            return true;
+        }
+        return false;
+    }
+    if (focused_ == HostKey) {
+        if (key == ' ' && phase == platform::KeyPhase::Press) {
+            confirm_forget_key();
+            return true;
+        }
+        return false;
+    }
     if (widgets.checkbox) {
         if (key == ' ' && phase == platform::KeyPhase::Press) {
             set_checked(static_cast<Field>(focused_), !widgets.checked);
@@ -251,20 +386,15 @@ bool ServerEditScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
         }
         return false;
     }
-    return edit_text(widgets.input, key);
+    const bool edited = edit_text(widgets.input, key);
+    if (edited && focused_ == Host && sftp_) {
+        refresh_enabled();  // the Key row follows the host being typed
+    }
+    return edited;
 }
 
 void ServerEditScreen::save() {
-    model::ServerConfig server;
-    server.name = text_of(fields_[Name].input);
-    server.host = text_of(fields_[Host].input);
-    server.share = text_of(fields_[Share].input);
-    server.guest = fields_[Guest].checked;
-    server.username = text_of(fields_[Username].input);
-    server.password = text_of(fields_[Password].input);
-    server.remember_password = fields_[RememberPassword].checked;
-    server.domain = text_of(fields_[Domain].input);
-
+    const model::ServerConfig server = server_from_fields();
     const std::string error = view_model().save_server(server);
     if (!error.empty()) {
         toast().show(error, view::widgets::ToastTone::Error, 3200);
@@ -283,10 +413,10 @@ view::widgets::HelpContent ServerEditScreen::help() const {
             {
                 {"Tab / Up / Down", "Next / previous field"},
                 {"Type", "Edit the field"},
-                {"Space", "Tick or untick a box"},
+                {"Space", "Tick a box; SMB or SFTP; forget key"},
                 {"Enter", "Save"},
                 {"Esc", "Cancel"},
-                {"Host", "Add :port for a non-standard port"},
+                {"Host", "Add :port if not 445 (SMB) / 22 (SFTP)"},
                 {"Remember off", "Password asked on connect"},
             }};
 }
