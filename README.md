@@ -1,10 +1,7 @@
 # NetShares
 
-Browse SMB network shares from an M5Stack CardputerZero, and move files between them and the device, without pulling the SD card or going through a phone.
-
-> **Status:** early development. The project is set up from the official
-> [CardputerZero Template](https://github.com/CardputerZero/Template); the SMB features are not built yet.
-> See [docs/ROADMAP.md](docs/ROADMAP.md).
+Browse SMB network shares from an M5Stack CardputerZero, and move files between them and the device,
+without pulling the SD card or going through a phone.
 
 ## Heads up: this is vibe coded
 
@@ -13,20 +10,23 @@ doing nearly all of the writing. That's not because I can't code. I built this m
 I needed it quickly, and I'm sharing the result in case it's useful to anyone else.
 
 So if parts of it feel a bit vibe-codey, that's because they are. I'm not hiding it or pretending otherwise.
-The main testing it gets is on my own CardputerZero against my own Unraid server, so treat it accordingly. Bug reports and pull requests
-are welcome.
+The main testing it gets is on my own CardputerZero against my own Unraid server, so treat it accordingly.
+Bug reports and pull requests are welcome.
 
 ## What it does
 
-- Save SMB servers (a NAS, Unraid, TrueNAS, Synology, or a Windows or macOS computer) with a user login or guest access
-- List a server's shares and browse their folders
-- Download files and whole folders to the CardputerZero
-- Upload files and folders from the CardputerZero to a share
-- Create folders, rename and delete on the share
-- Shows transfer progress and lets you cancel, and asks before overwriting
+- **Servers:** save SMB servers (a NAS, Unraid, TrueNAS, Synology, or a Windows or macOS computer)
+  with a login or guest access. Passwords can be remembered or asked for each time.
+- **Browse:** list a server's shares and browse their folders, sorted by name, size or date.
+- **Download** files and whole folders to `~/Downloads/NetShares` on the CardputerZero.
+- **Upload** files and folders from the CardputerZero into the folder you're browsing.
+- **Manage:** create folders, rename, and delete files and folders on the share.
+- **Safe transfers:** progress with speed and a cancel key. Files are written under a temporary name
+  and only renamed once complete, so a cancelled or failed transfer never leaves a half-written file.
+  Files that already exist get one question for all: keep both, replace or skip.
 
-NetShares talks SMB 2 and 3 itself (through [libsmb2](https://github.com/sahlberg/libsmb2)), so it never mounts
-anything and never needs root.
+NetShares speaks SMB 2 and 3 itself (through [libsmb2](https://github.com/sahlberg/libsmb2)), including
+shares that require SMB 3 encryption. Nothing is mounted and it never needs root.
 
 ### Planned
 
@@ -39,33 +39,39 @@ SMB comes first. The app is built so other protocols can be added alongside it l
 
 ## Keys
 
-| Key | Action |
-| --- | --- |
-| `F` `X` `Z` `C` or arrows | Move |
-| `Enter` / `OK` | Open |
-| `Esc` | Back (hold to quit to HOME) |
-| `4` to `8` | Actions shown on the bottom bar |
-| `Tab` | Next field in forms (action menu in the file browser, planned) |
-| `Fn`+`H` | Help for the current screen |
+| Key | Servers | Browsing a share |
+| --- | --- | --- |
+| `F` `X` / arrows | Move | Move (hold to scroll) |
+| `Enter` | Connect | Open a folder / download a file |
+| `Esc` | Hold to exit | Up a folder, then back to the shares |
+| `4` | Connect | Download |
+| `5` | Add a server | Upload into this folder |
+| `6` | Edit server | New folder |
+| `7` | | Rename |
+| `8` | Delete server | Delete |
+| `Tab` | | Sort, hidden files, details, refresh |
+| `Fn`+`H` | Help for the current screen | Help for the current screen |
 
-The final key layout is described in [docs/ROADMAP.md](docs/ROADMAP.md#ui-and-keys).
+In the server form, type into the fields and use `Tab` to move between them, `Space` to tick a box,
+`Enter` to save and `Esc` to cancel.
 
 ## Install
 
-Once published, install it from the CardputerZero Store. To install a build by hand, see
-[docs/BUILDING.md](docs/BUILDING.md).
+From the CardputerZero Store (once published), or build it yourself: see [docs/BUILDING.md](docs/BUILDING.md).
 
-## Building
+Saved servers are stored in `~/.config/netshares/servers.conf`, readable only by your user. Remembered
+passwords are kept there in plain text, protected by the file permissions; turn off "Remember password"
+on a server to be asked each time instead.
 
-See [docs/BUILDING.md](docs/BUILDING.md). In short: desktop simulator builds for UI work,
-`cp0-cross` presets for the device, all from Linux (WSL on Windows).
+## Building and contributing
 
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+- [docs/BUILDING.md](docs/BUILDING.md): desktop simulator, device builds, tests, the local Samba test server
+- [docs/ROADMAP.md](docs/ROADMAP.md): design, decisions and what's next
+- [CONTRIBUTING.md](CONTRIBUTING.md): ground rules for changes
 
 ## License
 
-MIT. See [LICENSE](LICENSE). Derived from the MIT-licensed CardputerZero Template.
-Bundled fonts and icons are under their own licenses ([assets/fonts/LICENSE.txt](assets/fonts/LICENSE.txt)).
-libsmb2 is LGPL-2.1 and is linked dynamically.
+MIT. See [LICENSE](LICENSE). Derived from the MIT-licensed
+[CardputerZero Template](https://github.com/CardputerZero/Template).
+Bundled icons are under their own license ([assets/fonts/LICENSE.txt](assets/fonts/LICENSE.txt)).
+libsmb2 is LGPL-2.1 and is linked dynamically, from Debian's `libsmb2-6` package.

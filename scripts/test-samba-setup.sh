@@ -2,8 +2,9 @@
 # Sets up a throwaway Samba server for NetShares development, on a Debian/Ubuntu
 # machine or WSL. Run as root:   sudo scripts/test-samba-setup.sh
 #
-# Shares:  nstest   (read/write, user nstest / password nstest-pass)
-#          nspublic (read-only, guest)
+# Shares:  nstest      (read/write, user nstest / password nstest-pass)
+#          nspublic    (read-only, guest)
+#          nsencrypted (read-only, same files as nstest, SMB 3 encryption required)
 # The password is a dummy for local testing only. Never reuse it.
 # Then: NETSHARES_TEST_SMB_HOST=localhost ctest ...   (see docs/BUILDING.md)
 set -euo pipefail
@@ -47,6 +48,20 @@ $MARK
    path = $ROOT/public
    guest ok = yes
    read only = yes
+EOF
+fi
+
+ENC_MARK="# --- netshares encrypted test share ---"
+if ! grep -q "$ENC_MARK" /etc/samba/smb.conf; then
+cat >> /etc/samba/smb.conf <<EOF
+
+$ENC_MARK
+[nsencrypted]
+   comment = Encryption required
+   path = $ROOT/files
+   read only = yes
+   valid users = nstest
+   smb encrypt = required
 EOF
 fi
 

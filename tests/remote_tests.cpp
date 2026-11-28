@@ -837,6 +837,20 @@ void test_smb(const std::string& host) {
         fs->disconnect();
     }
 
+    // A share that requires SMB 3 encryption: the server refuses anything
+    // unencrypted, so listing and reading prove the connection is encrypted.
+    {
+        auto encrypted = login;
+        encrypted.share = "nsencrypted";
+        CHECK(fs->connect(encrypted, error));
+        CHECK(fs->list_dir("", entries, error) && !entries.empty());
+        auto reader = fs->open_read("readme.txt", error);
+        uint8_t buffer[64] = {};
+        CHECK(reader && reader->read(buffer, sizeof(buffer), 0, error) == 32);
+        reader.reset();
+        fs->disconnect();
+    }
+
     auto missing_share = login;
     missing_share.share = "no-such-share";
     CHECK(!fs->connect(missing_share, error));
