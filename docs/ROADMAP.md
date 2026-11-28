@@ -92,6 +92,9 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
    explicitly (Debian's build tries Kerberos first), guest sessions use SMB 3.0.2 (a 3.1.1 guest
    tree connect is wrongly signed), and NT status codes are read from the error text.
 3. **Servers:** server list and edit form, config storage (`0600`), connect and error messages.
+   *Done, built across other phases rather than as one:* list and form in phase 1, saving in its own
+   commit ahead of phase 2, connecting and error messages in phase 2. Showing each server's last
+   connection result in the list moved to Later.
 4. **Browse:** share list, folder navigation, sort, file info.
    *Done, pending a device check:* browser with folders first, type icons, sizes; Esc/Z up (reselecting
    the folder you left), Enter/C into folders; Tab menu (details, sort by name/size/date, show hidden,
@@ -103,7 +106,7 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
 8. **Store release:** our own icon (`assets/images/netshares*.png` are still the Template's), 320×170 screenshots, app-builder.json complete, test on the device, demo video, `czdev publish`.
 
 Later: more `RemoteFs` backends (SFTP via libssh, WebDAV, NFS via libnfs in user space, FTP/FTPS),
-server discovery (mDNS / WS-Discovery), resuming transfers, a transfer queue,
+server discovery (mDNS / WS-Discovery), last connection result in the server list, resuming transfers, a transfer queue,
 selecting several files at once, text and image preview.
 
 ## Open questions
