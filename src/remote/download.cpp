@@ -284,14 +284,33 @@ uint64_t free_space(const std::string& path) {
     return ec ? 0 : static_cast<uint64_t>(info.available);
 }
 
-std::string default_download_dir() {
-    fs::path base;
-    if (const char* home = std::getenv("HOME"); home && *home) {
-        base = fs::path(home) / "Downloads";
-    } else {
-        base = "Downloads";
+std::size_t remove_partial_files(const std::string& dir, std::size_t max_entries) {
+    std::error_code ec;
+    if (dir.empty() || !fs::is_directory(dir, ec)) {
+        return 0;
     }
-    return (base / "NetShares").string();
+    const std::string suffix = kPartSuffix;
+    const auto is_part = [&suffix](const std::string& name) {
+        return name.size() > suffix.size() && name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0;
+    };
+
+    std::size_t removed = 0;
+    std::size_t seen = 0;
+    fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec);
+    for (; !ec && it != fs::recursive_directory_iterator(); it.increment(ec)) {
+        if (++seen > max_entries) {
+            break;
+        }
+        const auto& entry = *it;
+        std::error_code entry_ec;
+        if (entry.is_symlink(entry_ec) || !entry.is_regular_file(entry_ec)) {
+            continue;
+        }
+        if (is_part(entry.path().filename().string()) && fs::remove(entry.path(), entry_ec)) {
+            ++removed;
+        }
+    }
+    return removed;
 }
 
 } // namespace remote

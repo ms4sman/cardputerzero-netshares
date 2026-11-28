@@ -45,9 +45,10 @@ screenshot (fn+J).
 ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
 ```
 
-They cover the model layer (validation, host:port parsing, saving and loading servers,
-file permissions) and the remote layer (error messages, sorting and names, the worker thread, and
-the download, upload, rename and delete engines against an in-memory server), and need no display.
+They cover the model layer (validation, host:port parsing, saving and loading servers and settings,
+the download-folder check, file permissions) and the remote layer (error messages, sorting and names,
+the worker thread, the download, upload, rename and delete engines against an in-memory server, and
+the cleanup of unfinished downloads), and need no display.
 
 ### SMB tests against a local Samba server
 

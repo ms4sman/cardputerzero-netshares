@@ -4,9 +4,9 @@
  * File browser inside a share. Navigates folders in place: Enter opens a
  * folder, Esc goes up a level, and at the top returns to the share list.
  *
- * Downloads (4) save to ~/Downloads/NetShares. Uploads (5) switch the list to
- * a picker over the device's home folder; the chosen file or folder is
- * uploaded into the remote folder the picker was opened from.
+ * Downloads (4) save to the download folder (Tab on the server list changes
+ * it). Uploads (5) switch the list to a picker over the device's home folder;
+ * the chosen file or folder is uploaded into the remote folder the picker was opened from.
  */
 
 #pragma once

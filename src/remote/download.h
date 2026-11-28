@@ -62,7 +62,11 @@ std::string unique_name(const std::string& dir, const std::string& name);
 // parent); 0 if unknown.
 uint64_t free_space(const std::string& path);
 
-// ~/Downloads/NetShares (where other CardputerZero apps save downloads too).
-std::string default_download_dir();
+// Deletes "*.netshares-part" files under `dir` (recursively, without
+// following symlinks): what's left when the app is killed mid-download.
+// Stops after looking at `max_entries` entries so a huge folder can't stall
+// the worker. Returns how many files it deleted. Must not run while a
+// download is in progress: post it to the worker, which runs jobs in order.
+std::size_t remove_partial_files(const std::string& dir, std::size_t max_entries = 50000);
 
 } // namespace remote

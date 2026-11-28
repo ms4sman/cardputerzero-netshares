@@ -7,6 +7,7 @@
 #pragma once
 
 #include "server_config.h"
+#include "settings.h"
 
 #include <cstddef>
 #include <string>
@@ -20,6 +21,7 @@ enum class AppPage {
     ServerEdit = 1,
     Shares     = 2,
     Browser    = 3,
+    Settings   = 4,
 };
 
 enum class SortOrder {
@@ -59,7 +61,11 @@ public:
     const std::string& active_share() const { return active_share_; }
     void set_active_share(std::string share) { active_share_ = std::move(share); }
 
-    // Browser view options (for this session; settings come later).
+    // Saved settings (download folder).
+    const Settings& settings() const { return settings_; }
+    void set_settings(Settings settings) { settings_ = std::move(settings); }
+
+    // Browser view options (for this session only).
     SortOrder sort_order() const { return sort_order_; }
     void set_sort_order(SortOrder order) { sort_order_ = order; }
     bool show_hidden() const { return show_hidden_; }
@@ -77,6 +83,7 @@ private:
     std::string active_share_;
     SortOrder sort_order_ = SortOrder::Name;
     bool show_hidden_ = false;
+    Settings settings_;
 };
 
 } // namespace model

@@ -11,11 +11,13 @@ without pulling the SD card or going through a phone.
 - **Servers:** save SMB servers (a NAS, Unraid, TrueNAS, Synology, or a Windows or macOS computer)
   with a login or guest access. Passwords can be remembered or asked for each time.
 - **Browse:** list a server's shares and browse their folders, sorted by name, size or date.
-- **Download** files and whole folders to `~/Downloads/NetShares` on the CardputerZero.
+- **Download** files and whole folders to `~/Downloads/NetShares` on the CardputerZero, or to another
+  folder you choose (Tab on the server list).
 - **Upload** files and folders from the CardputerZero into the folder you're browsing.
 - **Manage:** create folders, rename, and delete files and folders on the share.
 - **Safe transfers:** progress with speed and a cancel key. Files are written under a temporary name
-  and only renamed once complete, so a cancelled or failed transfer never leaves a half-written file.
+  and only renamed once complete, so a cancelled or failed transfer never leaves a half-written file
+  (if the app is closed mid-download, the leftover is cleared the next time it starts).
   Files that already exist get one question for all: keep both, replace or skip.
 
 NetShares speaks SMB 2 and 3 itself (through [libsmb2](https://github.com/sahlberg/libsmb2)), including

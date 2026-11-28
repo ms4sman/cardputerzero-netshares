@@ -8,6 +8,7 @@
 #include "download.h"
 #include "file_ops.h"
 #include "listing.h"
+#include "settings.h"
 #include "theme.h"
 #include "toast.h"
 #include "ui_const.h"
@@ -66,17 +67,12 @@ remote::SortKey sort_key(model::SortOrder order) {
 }
 
 std::string home_directory() {
-    const char* home = std::getenv("HOME");
-    return home && *home ? home : "/";
+    return model::home_dir();
 }
 
 // "~/Downloads/NetShares" for messages.
 std::string display_path(const std::string& path) {
-    const std::string home = home_directory();
-    if (home != "/" && path.rfind(home, 0) == 0) {
-        return "~" + path.substr(home.size());
-    }
-    return path;
+    return model::display_path(path, model::home_dir());
 }
 
 // "37 files, 1.2 GB" or just "3.5 MB" for one file.
@@ -108,7 +104,7 @@ void BrowserScreen::build_content(lv_obj_t* content) {
     // Over the whole screen, title bar included.
     transfer_panel_ = std::make_unique<view::widgets::TransferPanel>(lv_obj_get_screen(content), view_model(), assets());
     transfer_panel_->build();
-    download_dir_ = remote::default_download_dir();
+    download_dir_ = view_model().download_dir();
     home_dir_ = home_directory();
     load();
 }

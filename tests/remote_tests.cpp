@@ -874,12 +874,55 @@ void test_smb(const std::string& host) {
 
 } // namespace
 
+void test_remove_partial_files() {
+#ifndef _WIN32
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "netshares-partial-tests";
+    const fs::path outside = fs::temp_directory_path() / "netshares-partial-outside";
+    fs::remove_all(dir);
+    fs::remove_all(outside);
+    fs::create_directories(dir / "Movies" / "Sci-Fi");
+    fs::create_directories(outside);
+    const auto touch = [](const fs::path& path) { std::ofstream(path) << "x"; };
+
+    touch(dir / "song.mp3.netshares-part");
+    touch(dir / "Movies" / "Sci-Fi" / "b.mkv.netshares-part");
+    touch(dir / "keep.txt");
+    touch(dir / ".netshares-part");             // just the suffix: not ours
+    touch(dir / "notes.netshares-part.txt");    // suffix in the middle
+    fs::create_directory(dir / "folder.netshares-part");  // a folder, not a file
+    touch(outside / "other.netshares-part");
+    fs::create_directory_symlink(outside, dir / "link");  // never followed
+
+    CHECK(remote::remove_partial_files(dir.string()) == 2);
+    CHECK(!fs::exists(dir / "song.mp3.netshares-part"));
+    CHECK(!fs::exists(dir / "Movies" / "Sci-Fi" / "b.mkv.netshares-part"));
+    CHECK(fs::exists(dir / "keep.txt"));
+    CHECK(fs::exists(dir / ".netshares-part"));
+    CHECK(fs::exists(dir / "notes.netshares-part.txt"));
+    CHECK(fs::is_directory(dir / "folder.netshares-part"));
+    CHECK(fs::exists(outside / "other.netshares-part"));
+
+    // Nothing left to do; a missing folder is fine.
+    CHECK(remote::remove_partial_files(dir.string()) == 0);
+    CHECK(remote::remove_partial_files((dir / "missing").string()) == 0);
+
+    // The entry limit stops the walk early.
+    touch(dir / "late.netshares-part");
+    CHECK(remote::remove_partial_files(dir.string(), 0) == 0);
+
+    fs::remove_all(dir);
+    fs::remove_all(outside);
+#endif
+}
+
 int main() {
     test_describe_error();
     test_nt_status_from_text();
     test_sort_and_filter();
     test_formatting_and_paths();
     test_download_engine();
+    test_remove_partial_files();
     test_upload_engine();
     test_file_ops();
     test_worker_runs_jobs_off_thread_in_order();

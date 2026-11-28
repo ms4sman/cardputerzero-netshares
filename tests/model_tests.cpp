@@ -7,6 +7,7 @@
 
 #include "server_config.h"
 #include "server_store.h"
+#include "settings.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -16,6 +17,7 @@
 
 #ifndef _WIN32
 #include <sys/stat.h>
+#include <unistd.h>
 #endif
 
 namespace {
@@ -162,6 +164,78 @@ void test_file_save_and_load() {
     std::filesystem::remove_all(dir);
 }
 
+void test_settings_round_trip() {
+    model::Settings settings;
+    CHECK(model::parse_settings(model::serialize_settings(settings)).download_dir.empty());
+
+    settings.download_dir = "/home/pi/Music";
+    CHECK(model::parse_settings(model::serialize_settings(settings)).download_dir == "/home/pi/Music");
+
+    // Junk, comments, CRLF and unknown keys are tolerated; a relative path is ignored.
+    CHECK(model::parse_settings("# hi\r\nnonsense\r\nfuture_key=1\r\ndownload_dir=/media/usb\r\n").download_dir ==
+          "/media/usb");
+    CHECK(model::parse_settings("download_dir=Music\n").download_dir.empty());
+}
+
+void test_display_path() {
+    CHECK(model::display_path("/home/pi/Downloads/NetShares", "/home/pi") == "~/Downloads/NetShares");
+    CHECK(model::display_path("/home/pi", "/home/pi") == "~");
+    CHECK(model::display_path("/home/pi2/Music", "/home/pi") == "/home/pi2/Music");
+    CHECK(model::display_path("/media/usb", "/home/pi") == "/media/usb");
+    CHECK(model::display_path("/media/usb", "/") == "/media/usb");
+}
+
+void test_resolve_download_dir() {
+#ifndef _WIN32
+    namespace fs = std::filesystem;
+    const fs::path home = fs::temp_directory_path() / "netshares-settings-home";
+    fs::remove_all(home);
+    fs::create_directories(home / "Music");
+    std::ofstream(home / "file.txt") << "x";
+    const std::string h = home.string();
+    std::string resolved;
+
+    CHECK(model::resolve_download_dir("~/Music", h, resolved).empty() && resolved == h + "/Music");
+    CHECK(model::resolve_download_dir("  ~/Music/  ", h, resolved).empty() && resolved == h + "/Music");
+    CHECK(model::resolve_download_dir("~", h, resolved).empty() && resolved == h);
+    CHECK(model::resolve_download_dir(h + "/Music/../Music", h, resolved).empty() && resolved == h + "/Music");
+    // Not there yet: created on the first download.
+    CHECK(model::resolve_download_dir("~/New/Deeper", h, resolved).empty() && resolved == h + "/New/Deeper");
+
+    CHECK(!model::resolve_download_dir("", h, resolved).empty() && resolved.empty());
+    CHECK(!model::resolve_download_dir("Music", h, resolved).empty());
+    CHECK(!model::resolve_download_dir("~other/Music", h, resolved).empty());
+    CHECK(!model::resolve_download_dir("~/file.txt", h, resolved).empty());
+    CHECK(!model::resolve_download_dir("~/file.txt/sub", h, resolved).empty());
+    CHECK(!model::resolve_download_dir("~/a\nb", h, resolved).empty());
+    if (::geteuid() != 0) {  // root can write anywhere
+        CHECK(!model::resolve_download_dir("/proc/netshares", h, resolved).empty());
+    }
+
+    fs::remove_all(home);
+#endif
+}
+
+void test_settings_save_and_load() {
+    const auto dir = std::filesystem::temp_directory_path() / "netshares-settings-tests";
+    std::filesystem::remove_all(dir);
+    const auto path = (dir / "settings.conf").string();
+
+    model::Settings settings;
+    settings.download_dir = "/somewhere";
+    std::string error;
+    CHECK(model::load_settings(path, settings, error));  // missing file: defaults
+    CHECK(settings.download_dir.empty());
+
+    settings.download_dir = "/media/usb/Downloads";
+    CHECK(model::save_settings(path, settings, error));
+    model::Settings loaded;
+    CHECK(model::load_settings(path, loaded, error));
+    CHECK(loaded.download_dir == "/media/usb/Downloads");
+
+    std::filesystem::remove_all(dir);
+}
+
 } // namespace
 
 int main() {
@@ -170,6 +244,10 @@ int main() {
     test_round_trip();
     test_parse_tolerates_junk();
     test_file_save_and_load();
+    test_settings_round_trip();
+    test_display_path();
+    test_resolve_download_dir();
+    test_settings_save_and_load();
 
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

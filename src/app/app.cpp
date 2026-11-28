@@ -15,6 +15,8 @@
 #include "screen_manager.h"
 #include "base_viewmodel.h"
 #include "server_store.h"
+#include "settings.h"
+#include "download.h"
 #include "theme.h"
 #include "toast.h"
 
@@ -25,6 +27,7 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #if USE_DESKTOP
 #include "desktop_key_script.h"
@@ -333,6 +336,11 @@ int Application::run() {
     } else {
         LOG_INFO("loaded {} servers from {}", view_model.servers().size(), server_store);
     }
+    const std::string settings_path = model::default_settings_path();
+    if (const auto error = view_model.load_settings(settings_path); !error.empty()) {
+        LOG_WARN("failed to load settings: {}", error);
+        toast.show("Couldn't load settings", view::widgets::ToastTone::Error, 4000);
+    }
 
     // All network I/O runs on this worker's thread; its results are applied
     // on the UI thread by the pump timer.
@@ -345,6 +353,24 @@ int Application::run() {
         [](lv_timer_t* timer) { static_cast<remote::Worker*>(lv_timer_get_user_data(timer))->pump(); },
         20,
         &worker);
+
+    // If the app was killed mid-download, a "*.netshares-part" file was left
+    // behind. Remove those first: jobs run in order, so this finishes before
+    // any download can start writing new ones.
+    {
+        std::vector<std::string> folders{model::default_download_dir()};
+        if (view_model.download_dir() != folders.front()) {
+            folders.push_back(view_model.download_dir());
+        }
+        worker.post([folders](remote::RemoteFs&) -> remote::Worker::Completion {
+            for (const auto& folder : folders) {
+                if (const std::size_t removed = remote::remove_partial_files(folder); removed > 0) {
+                    LOG_INFO("removed {} unfinished download(s) from {}", removed, folder);
+                }
+            }
+            return nullptr;
+        });
+    }
 
     ScreenManager screen_manager(screen::ScreenContext{view_model, assets, toast, worker});
     screen_manager.start();

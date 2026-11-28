@@ -7,6 +7,7 @@
 #include "browser_screen.h"
 #include "server_edit_screen.h"
 #include "servers_screen.h"
+#include "settings_screen.h"
 #include "shares_screen.h"
 
 namespace app {
@@ -34,6 +35,8 @@ std::unique_ptr<screen::BaseScreen> make_screen(model::AppPage page, screen::Scr
             return std::make_unique<screen::SharesScreen>(context);
         case model::AppPage::Browser:
             return std::make_unique<screen::BrowserScreen>(context);
+        case model::AppPage::Settings:
+            return std::make_unique<screen::SettingsScreen>(context);
         case model::AppPage::Servers:
         default:
             return std::make_unique<screen::ServersScreen>(context);

@@ -5,6 +5,7 @@
 #include "base_viewmodel.h"
 
 #include "server_store.h"
+#include "settings.h"
 
 #include <utility>
 
@@ -57,6 +58,10 @@ void BaseViewModel::show_servers() {
     set_page(model::AppPage::Servers);
 }
 
+void BaseViewModel::show_settings() {
+    set_page(model::AppPage::Settings);
+}
+
 void BaseViewModel::request_quit() {
     quit_requested_subject_.set(true);
 }
@@ -70,6 +75,50 @@ std::string BaseViewModel::load_servers(const std::string& path) {
     }
     model_.set_servers(std::move(servers));
     servers_revision_subject_.set(servers_revision_subject_.value() + 1);
+    return {};
+}
+
+std::string BaseViewModel::load_settings(const std::string& path) {
+    settings_path_ = path;
+    model::Settings settings;
+    std::string error;
+    if (!model::load_settings(path, settings, error)) {
+        return error;
+    }
+    model_.set_settings(std::move(settings));
+    return {};
+}
+
+std::string BaseViewModel::download_dir() const {
+    return model::download_dir(model_.settings());
+}
+
+std::string BaseViewModel::set_download_dir(const std::string& input) {
+    if (input.find_first_not_of(" \t") == std::string::npos) {
+        return reset_download_dir();  // cleared: back to the default
+    }
+    std::string resolved;
+    if (auto error = model::resolve_download_dir(input, model::home_dir(), resolved); !error.empty()) {
+        return error;
+    }
+    model::Settings settings = model_.settings();
+    // Typing the default folder is the same as not having a setting.
+    settings.download_dir = resolved == model::default_download_dir() ? std::string() : resolved;
+    return save_settings(std::move(settings));
+}
+
+std::string BaseViewModel::reset_download_dir() {
+    model::Settings settings = model_.settings();
+    settings.download_dir.clear();
+    return save_settings(std::move(settings));
+}
+
+std::string BaseViewModel::save_settings(model::Settings settings) {
+    std::string error;
+    if (!settings_path_.empty() && !model::save_settings(settings_path_, settings, error)) {
+        return "Couldn't save the setting: " + error;
+    }
+    model_.set_settings(std::move(settings));
     return {};
 }
 

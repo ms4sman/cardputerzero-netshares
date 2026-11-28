@@ -4,6 +4,7 @@
 
 #include "servers_screen.h"
 
+#include "keys.h"
 #include "theme.h"
 #include "toast.h"
 #include "ui_const.h"
@@ -97,6 +98,9 @@ bool ServersScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
         case '8':
             confirm_delete_selected();
             return true;
+        case platform::kKeyTab:
+            view_model().show_settings();
+            return true;
         default:
             return false;
     }
@@ -140,6 +144,7 @@ view::widgets::HelpContent ServersScreen::help() const {
                 {"5", "Add a server"},
                 {"6", "Edit server"},
                 {"8", "Delete server"},
+                {"Tab", "Settings"},
                 {"Hold Esc", "Exit NetShares"},
             }};
 }

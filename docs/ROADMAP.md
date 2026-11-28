@@ -14,7 +14,7 @@ with the basic file operations anyone would expect. It doesn't need to be fancy.
 | libsmb2 delivery | `Depends: libsmb2-6` (Debian 13 main, version 6.2) | Installed automatically by apt; nothing bundled. LGPL-2.1, linked dynamically. Cross builds fetch the arm64 packages from Debian with pinned SHA-256. |
 | Protocol scope | SMB only for v1, behind a `RemoteFs` interface | SFTP, WebDAV, NFS and FTP/FTPS are planned as later backends, added without touching the UI. |
 | Name | NetShares / `netshares`, share code `NSHR` | Generic, so it doesn't lock the app to SMB. The package name and share code are **permanent after the first publish**. |
-| Downloads go to | `~/Downloads/NetShares/` | `~/Downloads` is what other store apps (ZeroSend) use. A setting to change it is planned. |
+| Downloads go to | `~/Downloads/NetShares/` | `~/Downloads` is what other store apps (ZeroSend) use. Changeable with Tab on the server list; saved in `~/.config/netshares/settings.conf`. |
 | Servers | `~/.config/netshares/servers.conf` (store guideline), mode `0600` in a `0700` folder | Remembered passwords are plain text, protected by the file permissions; per-server "Remember password" can turn that off. |
 | Background running | None (`background_service: false`) | Transfers stop when the app closes; partial files are removed on cancel or error. |
 
@@ -68,7 +68,7 @@ DejaVu Sans Mono for sizes, at least 12 px (store guideline).
 | --- | --- |
 | Everywhere | `Esc` back / cancel (on the server list, hold to exit). `Fn`+`H` help for the current screen. |
 | Lists | `F`/`X` or Up/Down move (hold to scroll), `Z`/`C` or Left/Right, PgUp/PgDn page, `Enter` open |
-| Server list | `4` connect, `5` add, `6` edit, `8` delete |
+| Server list | `4` connect, `5` add, `6` edit, `8` delete, `Tab` settings (download folder) |
 | Share browser | `4` download, `5` upload here, `6` new folder, `7` rename, `8` delete. `Tab`: details, sort, show hidden, refresh |
 | Upload picker | `5` (or `Enter` on a file) upload, `Enter` open folder, `Esc` up / back to the share |
 | Forms | Letters type. A hint bar at the bottom: `Tab` next field, `Enter` save, `Esc` cancel. `Space` ticks a box |
@@ -83,7 +83,9 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
 3. **Shares:** the server's shares, without hidden and system ones (skipped if the server names a share).
 4. **Browser:** folders first, type icons, sizes; the upload picker is a mode of this screen, over the
    device's home folder.
-5. **Overlays:** progress panel (bar, bytes, speed, file count, cancel), confirm and info dialogs, text
+5. **Settings:** one row per setting, its value on a second line (Tab on the server list). For now just
+   the download folder; an empty folder means the default.
+6. **Overlays:** progress panel (bar, bytes, speed, file count, cancel), confirm and info dialogs, text
    prompt, Tab action menu, help.
 
 ## Phases
@@ -104,15 +106,16 @@ All built and confirmed on a CardputerZero (Gh0st) against an Unraid server, unl
 6. **Uploads:** picker over the home folder; server free-space check; safe replace.
 7. **File management:** new folder, rename, delete (folders recursively), names checked against SMB's rules.
 8. **Store release:** icon, name, share code, store metadata, screenshots, CI and version 1.0.0 done; the
-   Template's validator passes. Still to do: a test on the stock OS, the demo video, `czdev publish`.
+   Template's validator passes. Submitted to the store with the demo video; still to do: a test on the stock OS.
 
 Guest access is tested against a local Samba server but not yet against Unraid.
 
 ## Later
 
 - More `RemoteFs` backends: SFTP (libssh), WebDAV, NFS (libnfs, user space), FTP/FTPS.
-- Settings: download folder, remembered sort order and hidden-file choice.
-- Clean up stray `.netshares-part` files left when the app is killed mid-transfer.
+- Settings: remembered sort order and hidden-file choice.
+- Remove stray `.netshares-part` / `.netshares-old` files left on a server when the app is killed mid-upload
+  (the device side is cleaned at startup).
 - Server discovery (mDNS / WS-Discovery); last connection result in the server list.
 - Selecting several files at once; resuming transfers; a transfer queue.
 - USB drives in the upload picker (the SD card is the root file system; a stick mounts elsewhere).

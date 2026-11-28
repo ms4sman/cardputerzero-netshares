@@ -43,6 +43,7 @@ public:
     // Navigation
     model::AppPage current_page() const;
     void show_servers();
+    void show_settings();
     void request_quit();
 
     // Servers
@@ -79,12 +80,27 @@ public:
     bool show_hidden() const;
     void set_show_hidden(bool show);
 
+    // Settings
+    // Loads saved settings from `path`; later changes are saved there too.
+    // Returns an empty string, or a message if the file couldn't be read.
+    std::string load_settings(const std::string& path);
+    // Absolute path downloads are saved to.
+    std::string download_dir() const;
+    // Sets the folder from what the user typed ("~/Music"); empty means the
+    // default. Returns an empty string on success, or a message to show
+    // (nothing changes then).
+    std::string set_download_dir(const std::string& input);
+    // Back to ~/Downloads/NetShares. Returns an empty string, or a save error.
+    std::string reset_download_dir();
+
 private:
+    std::string save_settings(model::Settings settings);
     void set_page(model::AppPage page);
     void servers_changed();
 
     model::BaseModel model_;
     std::string store_path_;
+    std::string settings_path_;
     std::string storage_error_;
     static constexpr std::size_t kTitleCapacity = 256;  // bytes, including the terminator
     reactive::StringSubject<kTitleCapacity> title_subject_;
