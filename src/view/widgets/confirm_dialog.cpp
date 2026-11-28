@@ -14,7 +14,7 @@ namespace view::widgets {
 namespace {
 
 constexpr int32_t kPanelWidth   = 258;
-constexpr int32_t kPanelHeight  = 108;
+constexpr int32_t kPanelHeight  = 122;
 constexpr int32_t kButtonHeight = 23;
 constexpr uint32_t kPanelColor  = 0x474747;
 constexpr uint32_t kCancelColor = 0x6D6D6D;
@@ -22,7 +22,8 @@ constexpr uint32_t kCancelColor = 0x6D6D6D;
 lv_obj_t* make_button(lv_obj_t* parent, const lv_font_t* font, lv_obj_t** label_out) {
     auto* button = lv_obj_create(parent);
     lv_obj_remove_style_all(button);
-    lv_obj_set_height(button, kButtonHeight);
+    lv_obj_set_size(button, LV_SIZE_CONTENT, kButtonHeight);
+    lv_obj_set_style_min_width(button, 96, 0);
     lv_obj_set_style_radius(button, 5, 0);
     lv_obj_set_style_bg_opa(button, LV_OPA_COVER, 0);
     lv_obj_set_style_pad_hor(button, 10, 0);
@@ -62,31 +63,53 @@ void ConfirmDialog::build() {
     lv_obj_set_style_bg_color(panel, lv_color_hex(kPanelColor), 0);
     lv_obj_clear_flag(panel, LV_OBJ_FLAG_SCROLLABLE);
 
-    prompt_ = lv_label_create(panel);
-    lv_obj_set_style_text_font(prompt_, assets_.load_standard_font(12), 0);
-    lv_obj_set_style_text_color(prompt_, lv_color_hex(0xBCBCBC), 0);
-    lv_obj_align(prompt_, LV_ALIGN_TOP_MID, 0, 12);
+    // Message (up to two lines, e.g. an error) and the item's name, centred
+    // together above the buttons.
+    auto* text_area = lv_obj_create(panel);
+    lv_obj_remove_style_all(text_area);
+    lv_obj_set_size(text_area, kPanelWidth - 24, kPanelHeight - kButtonHeight - 22);
+    lv_obj_align(text_area, LV_ALIGN_TOP_MID, 0, 6);
+    lv_obj_set_flex_flow(text_area, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(text_area, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_row(text_area, 4, 0);
+    lv_obj_clear_flag(text_area, LV_OBJ_FLAG_SCROLLABLE);
 
-    subject_ = lv_label_create(panel);
-    lv_obj_set_width(subject_, kPanelWidth - 24);
+    const auto* prompt_font = assets_.load_standard_font(12);
+    prompt_ = lv_label_create(text_area);
+    lv_obj_set_width(prompt_, kPanelWidth - 24);
+    lv_obj_set_style_max_height(prompt_, lv_font_get_line_height(prompt_font) * 2, 0);
+    lv_label_set_long_mode(prompt_, LV_LABEL_LONG_WRAP);
+    lv_obj_set_style_text_align(prompt_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(prompt_, prompt_font, 0);
+    lv_obj_set_style_text_color(prompt_, lv_color_hex(0xBCBCBC), 0);
+
+    const auto* subject_font = assets_.load_standard_font(14, app::StandardFontWeight::Bold);
+    subject_ = lv_label_create(text_area);
+    lv_obj_set_size(subject_, kPanelWidth - 24, lv_font_get_line_height(subject_font));
     lv_label_set_long_mode(subject_, LV_LABEL_LONG_DOT);
     lv_obj_set_style_text_align(subject_, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(subject_, assets_.load_standard_font(14, app::StandardFontWeight::Bold), 0);
+    lv_obj_set_style_text_font(subject_, subject_font, 0);
     lv_obj_set_style_text_color(subject_, lv_color_white(), 0);
-    lv_obj_align(subject_, LV_ALIGN_TOP_MID, 0, 34);
+
+    // Buttons sized to their labels ("Enter: OK" to "Enter: Download"),
+    // centred as a row; with Cancel hidden, OK sits in the middle.
+    auto* buttons = lv_obj_create(panel);
+    lv_obj_remove_style_all(buttons);
+    lv_obj_set_size(buttons, kPanelWidth - 16, kButtonHeight);
+    lv_obj_align(buttons, LV_ALIGN_BOTTOM_MID, 0, -12);
+    lv_obj_set_flex_flow(buttons, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(buttons, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(buttons, 10, 0);
+    lv_obj_clear_flag(buttons, LV_OBJ_FLAG_SCROLLABLE);
 
     auto* button_font = assets_.load_standard_font(12, app::StandardFontWeight::Bold);
     lv_obj_t* cancel_label = nullptr;
-    cancel_button_ = make_button(panel, button_font, &cancel_label);
-    lv_obj_set_width(cancel_button_, 100);
+    cancel_button_ = make_button(buttons, button_font, &cancel_label);
     lv_obj_set_style_bg_color(cancel_button_, lv_color_hex(kCancelColor), 0);
     lv_obj_set_style_text_color(cancel_label, lv_color_hex(0xF3F3F3), 0);
     lv_label_set_text(cancel_label, "Esc: Cancel");
-    lv_obj_align(cancel_button_, LV_ALIGN_BOTTOM_LEFT, 16, -12);
 
-    confirm_button_ = make_button(panel, button_font, &confirm_label_);
-    lv_obj_set_width(confirm_button_, 106);
-    lv_obj_align(confirm_button_, LV_ALIGN_BOTTOM_RIGHT, -16, -12);
+    confirm_button_ = make_button(buttons, button_font, &confirm_label_);
 
     hide();
 }
@@ -103,14 +126,17 @@ void ConfirmDialog::show(const std::string& prompt,
     const auto colors = palette(view_model_.is_dark_mode());
     if (show_cancel) {
         lv_obj_remove_flag(cancel_button_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_align(confirm_button_, LV_ALIGN_BOTTOM_RIGHT, -16, -12);
     } else {
         lv_obj_add_flag(cancel_button_, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_align(confirm_button_, LV_ALIGN_BOTTOM_MID, 0, -12);
     }
 
     lv_label_set_text(prompt_, prompt.c_str());
     lv_label_set_text(subject_, subject.c_str());
+    if (subject.empty()) {
+        lv_obj_add_flag(subject_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_remove_flag(subject_, LV_OBJ_FLAG_HIDDEN);
+    }
     const std::string text = "Enter: " + confirm_label;
     lv_label_set_text(confirm_label_, text.c_str());
     lv_obj_set_style_bg_color(confirm_button_, destructive ? colors.danger : colors.primary, 0);

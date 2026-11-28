@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -46,6 +47,17 @@ struct Entry {
     int64_t modified = 0;  // seconds since the Unix epoch
 };
 
+// A file opened for reading. Closed when destroyed.
+class RemoteReader {
+public:
+    virtual ~RemoteReader() = default;
+    // Reads up to `size` bytes at `offset`. Returns the number read (0 at
+    // the end of the file), or -1 with `error` set.
+    virtual int64_t read(uint8_t* buffer, std::size_t size, uint64_t offset, std::string& error) = 0;
+    // Largest read the server accepts in one request; buffers this size are efficient.
+    virtual std::size_t preferred_chunk() const = 0;
+};
+
 class RemoteFs {
 public:
     virtual ~RemoteFs() = default;
@@ -64,6 +76,10 @@ public:
 
     // Paths are relative to the share root, '/'-separated, "" for the root.
     virtual bool list_dir(const std::string& path, std::vector<Entry>& entries, std::string& error) = 0;
+
+    // Opens a file on the connected share for reading; nullptr on failure.
+    // The reader must be destroyed before disconnect().
+    virtual std::unique_ptr<RemoteReader> open_read(const std::string& path, std::string& error) = 0;
 };
 
 std::unique_ptr<RemoteFs> make_smb_fs();

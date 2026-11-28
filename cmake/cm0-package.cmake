@@ -8,6 +8,15 @@ include(GNUInstallDirs)
 
 set(APP_DISPLAY_NAME "NetShares" CACHE STRING "Human-readable application name used by the launcher")
 set(APP_DEBIAN_REVISION "1" CACHE STRING "Debian package revision")
+# Test builds for a device: a unique, always-newer version (1+dev20261127224500),
+# so `apt install ./x.deb` really replaces the previous test build. apt can
+# otherwise skip a package whose version is unchanged.
+option(NETSHARES_DEV_BUILD "Give the package a unique +dev<timestamp> revision" OFF)
+set(APP_PACKAGE_REVISION "${APP_DEBIAN_REVISION}")
+if(NETSHARES_DEV_BUILD)
+    string(TIMESTAMP _netshares_build_stamp "%Y%m%d%H%M%S" UTC)
+    string(APPEND APP_PACKAGE_REVISION "+dev${_netshares_build_stamp}")
+endif()
 set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 # Deliberately a placeholder: the store rejects packages whose Maintainer is
 # still a template/M5Stack identity, so set your own name and email here.
@@ -89,10 +98,10 @@ set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LICENS
 # package_name in app-builder.json. It cannot change after the first publish.
 set(APP_DEBIAN_PACKAGE_NAME "${PROJECT_NAME}")
 # Store guideline: packagename_version-revision_arm64.deb
-set(CPACK_PACKAGE_FILE_NAME "${APP_DEBIAN_PACKAGE_NAME}_${PROJECT_VERSION}-${APP_DEBIAN_REVISION}_${APP_DEBIAN_ARCHITECTURE}")
+set(CPACK_PACKAGE_FILE_NAME "${APP_DEBIAN_PACKAGE_NAME}_${PROJECT_VERSION}-${APP_PACKAGE_REVISION}_${APP_DEBIAN_ARCHITECTURE}")
 set(CPACK_DEBIAN_PACKAGE_NAME "${APP_DEBIAN_PACKAGE_NAME}")
 set(CPACK_DEBIAN_PACKAGE_VERSION "${PROJECT_VERSION}")
-set(CPACK_DEBIAN_PACKAGE_RELEASE "${APP_DEBIAN_REVISION}")
+set(CPACK_DEBIAN_PACKAGE_RELEASE "${APP_PACKAGE_REVISION}")
 set(CPACK_DEBIAN_PACKAGE_ARCHITECTURE "${APP_DEBIAN_ARCHITECTURE}")
 set(CPACK_DEBIAN_PACKAGE_MAINTAINER "${APP_MAINTAINER}")
 set(CPACK_DEBIAN_PACKAGE_SECTION "utils")

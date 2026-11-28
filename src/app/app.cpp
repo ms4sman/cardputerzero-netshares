@@ -18,10 +18,13 @@
 #include "theme.h"
 #include "toast.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <thread>
 
 #if USE_DESKTOP
 #include "desktop_key_script.h"
@@ -357,13 +360,22 @@ int Application::run() {
 
     LOG_INFO("LVGL app started at {}x{}", lv_display_get_horizontal_resolution(display),
              lv_display_get_vertical_resolution(display));
+#if !USE_DESKTOP
+    // Without a delay callback LVGL's lv_delay_ms() busy-waits, which kept a
+    // whole core at 100% on the device even when idle. Sleep for real.
+    lv_delay_set_cb([](uint32_t ms) { std::this_thread::sleep_for(std::chrono::milliseconds(ms)); });
+#endif
+
+    // Sleep until LVGL's next timer is due (animations, input polling, the
+    // worker pump), but at most 10 ms so keys stay responsive.
+    constexpr uint32_t kMaxIdleMs = 10;
     while (running
 #if USE_DESKTOP
            && simulator_frame.process_events()
 #endif
     ) {
-        lv_timer_handler();
-        lv_delay_ms(5);
+        const uint32_t until_next = lv_timer_handler();
+        lv_delay_ms(std::clamp<uint32_t>(until_next, 1, kMaxIdleMs));
     }
 
     lv_timer_delete(worker_pump);

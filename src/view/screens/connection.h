@@ -24,4 +24,9 @@ inline remote::ConnectParams connect_params(const model::ServerConfig& server, c
     return params;
 }
 
+// Worker thread: makes sure `fs` is connected with `params`.
+inline bool ensure_connected(remote::RemoteFs& fs, const remote::ConnectParams& params, std::string& error) {
+    return fs.connected_to(params) || fs.connect(params, error);
+}
+
 } // namespace screen

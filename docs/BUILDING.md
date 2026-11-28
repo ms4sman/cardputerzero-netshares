@@ -112,6 +112,21 @@ cmake --workflow --preset cp0-cross-package
 
 The first configure downloads the CardputerZero BSP sysroot into `.cache/`.
 
+### Test builds for a device
+
+Every package built from the same source version has the same version number, and apt
+skips installing a package whose version it already has ("already the newest version").
+For test builds, give each package a unique, always-newer version:
+
+```shell
+cmake --preset cp0-cross -DNETSHARES_DEV_BUILD=ON
+cmake --build --preset cp0-cross-rel
+cpack --preset cp0-cross-deb
+# -> dist/netshares_<version>-1+dev<UTC timestamp>_arm64.deb
+```
+
+Release packages are built without the option.
+
 ## Install on a device
 
 ```shell

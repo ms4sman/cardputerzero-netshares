@@ -8,8 +8,10 @@
 #pragma once
 
 #include "base_screen.h"
+#include "download.h"
 #include "list_view.h"
 #include "remote_fs.h"
+#include "transfer_panel.h"
 
 #include <cstdint>
 #include <memory>
@@ -45,7 +47,25 @@ private:
     void show_info();
     const remote::Entry* selected_entry() const;
 
+    // Downloads: plan (walk folders, check conflicts), confirm, transfer.
+    enum class Busy { None, Preparing, Downloading };
+    void start_download();
+    void offer_download(std::shared_ptr<remote::DownloadPlan> plan, const std::string& name);
+    void begin_transfer(std::shared_ptr<remote::DownloadPlan> plan, remote::ConflictPolicy policy);
+    void update_transfer_panel();
+    void cancel_transfer();
+    view::widgets::TransferStatus transfer_status() const;
+    static void progress_timer_cb(lv_timer_t* timer);
+
     std::unique_ptr<view::widgets::ListView> list_;
+    std::unique_ptr<view::widgets::TransferPanel> transfer_panel_;
+    Busy busy_{Busy::None};
+    std::shared_ptr<remote::TransferProgress> progress_;
+    lv_timer_t* progress_timer_{nullptr};
+    std::string download_dir_;
+    uint64_t speed_last_bytes_{0};
+    uint32_t speed_last_tick_{0};
+    double speed_{0};
     State state_{State::Loading};
     std::vector<std::string> path_;           // folders below the share root
     std::vector<remote::Entry> all_entries_;  // as listed, before filtering

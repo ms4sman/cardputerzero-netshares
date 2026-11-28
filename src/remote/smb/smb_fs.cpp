@@ -8,8 +8,10 @@
 
 #include "error_text.h"
 
+#include <fcntl.h>
 #include <poll.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 #include <string>
@@ -141,6 +143,37 @@ int run_until(smb2_context* ctx, const bool& done) {
     return 0;
 }
 
+class SmbReader final : public RemoteReader {
+public:
+    SmbReader(smb2_context* ctx, smb2fh* fh, const ConnectParams& params) : ctx_(ctx), fh_(fh), params_(params) {}
+    ~SmbReader() override {
+        if (fh_) {
+            smb2_close(ctx_, fh_);
+        }
+    }
+
+    int64_t read(uint8_t* buffer, std::size_t size, uint64_t offset, std::string& error) override {
+        const auto count = static_cast<uint32_t>(std::min<std::size_t>(size, preferred_chunk()));
+        const int rc = smb2_pread(ctx_, fh_, buffer, count, offset);
+        if (rc < 0) {
+            error = error_for(ctx_, rc, params_);
+            return -1;
+        }
+        return rc;
+    }
+
+    std::size_t preferred_chunk() const override {
+        const uint32_t max = smb2_get_max_read_size(ctx_);
+        // Servers usually allow 1-8 MB; cap it to keep memory use small.
+        return std::clamp<std::size_t>(max, 64 * 1024, 1024 * 1024);
+    }
+
+private:
+    smb2_context* ctx_;
+    smb2fh* fh_;
+    ConnectParams params_;
+};
+
 class SmbFs final : public RemoteFs {
 public:
     ~SmbFs() override { disconnect(); }
@@ -211,6 +244,19 @@ public:
         }
         smb2_closedir(ctx_, dir);
         return true;
+    }
+
+    std::unique_ptr<RemoteReader> open_read(const std::string& path, std::string& error) override {
+        if (!ctx_) {
+            error = "Not connected";
+            return nullptr;
+        }
+        smb2fh* fh = smb2_open(ctx_, path.c_str(), O_RDONLY);
+        if (!fh) {
+            error = error_for(ctx_, -ENOENT, params_);
+            return nullptr;
+        }
+        return std::make_unique<SmbReader>(ctx_, fh, params_);
     }
 
 private:

@@ -9,6 +9,7 @@
  * nstest / nstest-pass).
  */
 
+#include "download.h"
 #include "error_text.h"
 #include "listing.h"
 #include "remote_fs.h"
@@ -20,6 +21,12 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -149,7 +156,184 @@ public:
     bool connected() const override { return true; }
     bool connected_to(const remote::ConnectParams&) const override { return true; }
     bool list_dir(const std::string&, std::vector<remote::Entry>&, std::string&) override { return true; }
+    std::unique_ptr<remote::RemoteReader> open_read(const std::string&, std::string&) override { return nullptr; }
 };
+
+// In-memory share: files map path -> contents; folders are implied by paths.
+class MemoryFs final : public remote::RemoteFs {
+public:
+    std::map<std::string, std::string> files;
+    std::string fail_reading;          // path whose reads fail halfway
+    std::atomic<bool>* cancel_after_first_chunk = nullptr;
+
+    bool list_shares(const remote::ConnectParams&, std::vector<remote::ShareInfo>&, std::string&) override {
+        return true;
+    }
+    bool connect(const remote::ConnectParams&, std::string&) override { return true; }
+    void disconnect() override {}
+    bool connected() const override { return true; }
+    bool connected_to(const remote::ConnectParams&) const override { return true; }
+
+    bool list_dir(const std::string& path, std::vector<remote::Entry>& entries, std::string&) override {
+        entries.clear();
+        std::set<std::string> seen;
+        const std::string prefix = path.empty() ? "" : path + "/";
+        for (const auto& [file_path, contents] : files) {
+            if (file_path.compare(0, prefix.size(), prefix) != 0) continue;
+            const std::string rest = file_path.substr(prefix.size());
+            const auto slash = rest.find('/');
+            const std::string name = rest.substr(0, slash);
+            if (!seen.insert(name).second) continue;
+            if (slash == std::string::npos) {
+                entries.push_back({name, false, contents.size(), 1700000000});
+            } else {
+                entries.push_back({name, true, 0, 0});
+            }
+        }
+        return true;
+    }
+
+    class Reader final : public remote::RemoteReader {
+    public:
+        Reader(const std::string& data, bool fail, std::atomic<bool>* cancel) : data_(data), fail_(fail), cancel_(cancel) {}
+        int64_t read(uint8_t* buffer, std::size_t size, uint64_t offset, std::string& error) override {
+            if (fail_ && offset >= data_.size() / 2) {
+                error = "The connection to tower was lost";
+                return -1;
+            }
+            if (offset >= data_.size()) return 0;
+            const std::size_t n = std::min<std::size_t>(size, data_.size() - offset);
+            std::memcpy(buffer, data_.data() + offset, n);
+            if (cancel_) *cancel_ = true;
+            return static_cast<int64_t>(n);
+        }
+        std::size_t preferred_chunk() const override { return 4; }  // tiny, to exercise chunking
+    private:
+        std::string data_;
+        bool fail_;
+        std::atomic<bool>* cancel_;
+    };
+
+    std::unique_ptr<remote::RemoteReader> open_read(const std::string& path, std::string& error) override {
+        const auto it = files.find(path);
+        if (it == files.end()) {
+            error = "Not found";
+            return nullptr;
+        }
+        return std::make_unique<Reader>(it->second, path == fail_reading, cancel_after_first_chunk);
+    }
+};
+
+std::string read_file(const std::filesystem::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+void write_file(const std::filesystem::path& path, const std::string& contents) {
+    std::filesystem::create_directories(path.parent_path());
+    std::ofstream(path, std::ios::binary) << contents;
+}
+
+bool has_part_files(const std::filesystem::path& dir) {
+    for (const auto& entry : std::filesystem::recursive_directory_iterator(dir)) {
+        if (entry.path().string().find(remote::kPartSuffix) != std::string::npos) return true;
+    }
+    return false;
+}
+
+void test_download_engine() {
+    namespace fs = std::filesystem;
+    const fs::path dir = fs::temp_directory_path() / "netshares-download-tests";
+    fs::remove_all(dir);
+
+    MemoryFs share;
+    share.files = {
+        {"readme.txt", "hello world"},
+        {"Movies/a.mkv", "0123456789abcdef"},
+        {"Movies/Sci-Fi/b.mkv", "xyz"},
+        {"Movies/Empty/.keep", ""},
+        {"Other/c.txt", "not selected"},
+    };
+    std::vector<remote::Entry> root;
+    std::string error;
+    share.list_dir("", root, error);
+    const auto pick = [&](const char* name) {
+        for (const auto& e : root) if (e.name == name) return e;
+        return remote::Entry{};
+    };
+
+    // Planning walks folders and totals sizes.
+    remote::DownloadPlan plan;
+    CHECK(remote::plan_download(share, "", {pick("readme.txt"), pick("Movies")}, dir.string(), plan, error));
+    CHECK(plan.files.size() == 4);
+    CHECK(plan.total_bytes == 11 + 16 + 3 + 0);
+    CHECK(plan.conflicts == 0);
+    CHECK(std::find(plan.folders.begin(), plan.folders.end(), "Movies/Sci-Fi") != plan.folders.end());
+
+    // Download writes everything, in chunks, with no part files left.
+    remote::TransferProgress progress;
+    auto result = remote::run_download(share, plan, dir.string(), remote::ConflictPolicy::Replace, progress);
+    CHECK(result.ok && result.downloaded == 4);
+    CHECK(read_file(dir / "readme.txt") == "hello world");
+    CHECK(read_file(dir / "Movies/a.mkv") == "0123456789abcdef");
+    CHECK(read_file(dir / "Movies/Sci-Fi/b.mkv") == "xyz");
+    CHECK(fs::exists(dir / "Movies/Empty"));
+    CHECK(progress.bytes_done == plan.total_bytes && progress.files_done == 4);
+    CHECK(!has_part_files(dir));
+#ifndef _WIN32
+    CHECK(fs::last_write_time(dir / "readme.txt") != fs::file_time_type{});
+#endif
+
+    // Conflicts: now everything exists.
+    write_file(dir / "readme.txt", "local edit");
+    CHECK(remote::plan_download(share, "", {pick("readme.txt")}, dir.string(), plan, error));
+    CHECK(plan.conflicts == 1);
+
+    remote::TransferProgress skip_progress;
+    result = remote::run_download(share, plan, dir.string(), remote::ConflictPolicy::Skip, skip_progress);
+    CHECK(result.ok && result.skipped == 1 && result.downloaded == 0);
+    CHECK(read_file(dir / "readme.txt") == "local edit");
+
+    remote::TransferProgress keep_progress;
+    result = remote::run_download(share, plan, dir.string(), remote::ConflictPolicy::KeepBoth, keep_progress);
+    CHECK(result.ok && result.downloaded == 1);
+    CHECK(read_file(dir / "readme.txt") == "local edit");
+    CHECK(read_file(dir / "readme (1).txt") == "hello world");
+
+    remote::TransferProgress replace_progress;
+    result = remote::run_download(share, plan, dir.string(), remote::ConflictPolicy::Replace, replace_progress);
+    CHECK(result.ok && read_file(dir / "readme.txt") == "hello world");
+
+    // A failure halfway removes the part file and keeps the old file intact.
+    write_file(dir / "readme.txt", "keep me");
+    share.fail_reading = "readme.txt";
+    remote::TransferProgress fail_progress;
+    result = remote::run_download(share, plan, dir.string(), remote::ConflictPolicy::Replace, fail_progress);
+    CHECK(!result.ok && !result.cancelled && result.error == "The connection to tower was lost");
+    CHECK(result.failed_item == "readme.txt");
+    CHECK(read_file(dir / "readme.txt") == "keep me");
+    CHECK(!has_part_files(dir));
+    share.fail_reading.clear();
+
+    // Cancelling mid-file removes the part file too.
+    fs::remove(dir / "readme.txt");
+    remote::TransferProgress cancel_progress;
+    share.cancel_after_first_chunk = &cancel_progress.cancel;
+    result = remote::run_download(share, plan, dir.string(), remote::ConflictPolicy::Replace, cancel_progress);
+    CHECK(result.cancelled && !result.ok);
+    CHECK(!fs::exists(dir / "readme.txt"));
+    CHECK(!has_part_files(dir));
+    share.cancel_after_first_chunk = nullptr;
+
+    // unique_name
+    write_file(dir / "x" / "photo.jpg", "");
+    write_file(dir / "x" / "photo (1).jpg", "");
+    CHECK(remote::unique_name((dir / "x").string(), "photo.jpg") == "photo (2).jpg");
+    CHECK(remote::unique_name((dir / "x").string(), "notes") == "notes (1)");
+
+    CHECK(remote::free_space((dir / "does/not/exist/yet").string()) > 0);
+    fs::remove_all(dir);
+}
 
 template <typename Predicate>
 bool pump_until(remote::Worker& worker, Predicate done) {
@@ -265,6 +449,36 @@ void test_smb(const std::string& host) {
     fs->disconnect();
     CHECK(!fs->connected());
 
+    // Download a 3 MB file and a folder tree, then compare with the server's
+    // files when they're on this machine (the local test server).
+    {
+        namespace fsys = std::filesystem;
+        CHECK(fs->connect(login, error));
+        const fsys::path dest = fsys::temp_directory_path() / "netshares-smb-download";
+        fsys::remove_all(dest);
+        CHECK(fs->list_dir("", entries, error));
+        std::vector<remote::Entry> movies;
+        for (const auto& e : entries) {
+            if (e.name == "Movies") movies.push_back(e);
+        }
+        remote::DownloadPlan plan;
+        CHECK(remote::plan_download(*fs, "", movies, dest.string(), plan, error));
+        CHECK(plan.files.size() == 2 && plan.total_bytes == 3145728 + 2400000);
+        remote::TransferProgress progress;
+        const auto result = remote::run_download(*fs, plan, dest.string(), remote::ConflictPolicy::Replace, progress);
+        CHECK(result.ok && result.downloaded == 2);
+        CHECK(progress.bytes_done == plan.total_bytes);
+        const fsys::path server_root = "/srv/netshares-test/files";
+        if (fsys::exists(server_root)) {
+            CHECK(read_file(dest / "Movies/sample-3MB.bin") == read_file(server_root / "Movies/sample-3MB.bin"));
+            CHECK(read_file(dest / "Movies/Sci-Fi/trailer.mkv") ==
+                  read_file(server_root / "Movies/Sci-Fi/trailer.mkv"));
+        }
+        CHECK(!has_part_files(dest));
+        fsys::remove_all(dest);
+        fs->disconnect();
+    }
+
     auto missing_share = login;
     missing_share.share = "no-such-share";
     CHECK(!fs->connect(missing_share, error));
@@ -293,6 +507,7 @@ int main() {
     test_nt_status_from_text();
     test_sort_and_filter();
     test_formatting_and_paths();
+    test_download_engine();
     test_worker_runs_jobs_off_thread_in_order();
     test_worker_survives_throwing_job();
     test_worker_destructor_does_not_wait_for_a_stuck_job();

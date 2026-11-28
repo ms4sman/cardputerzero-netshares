@@ -101,6 +101,11 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
    refresh); servers saved with a share open straight into it; one connection reused across folders,
    reconnecting once if the server dropped it. Sort and hidden settings last for the session.
 5. **Downloads:** single files then folders, progress, cancel, temp-file-then-rename, overwrite prompt.
+   *Done, pending a device check:* 4 (or Enter on a file) downloads the selected file or folder to
+   `~/Downloads/NetShares`. Plan first (walk folders, total size, free-space check), confirm, then a
+   progress panel (bar, bytes, speed, file count) with Esc to cancel. Existing files: one menu for all
+   (keep both as "name (1)", replace, skip). Files land as `.netshares-part` and are renamed when complete
+   and fsynced; remote modified times are kept. Engine unit-tested, plus a live byte-for-byte test.
 6. **Uploads:** local picker, single files then folders.
 7. **File management:** new folder, rename, delete (with confirmation; recursive delete for folders).
 8. **Store release:** our own icon (`assets/images/netshares*.png` are still the Template's), 320×170 screenshots, app-builder.json complete, test on the device, demo video, `czdev publish`.

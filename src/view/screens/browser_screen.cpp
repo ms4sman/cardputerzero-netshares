@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstdlib>
+#include <cstring>
 #include <utility>
 
 namespace screen {
@@ -64,6 +66,14 @@ remote::SortKey sort_key(model::SortOrder order) {
 BrowserScreen::BrowserScreen(ScreenContext context) : BaseScreen(context) {}
 
 BrowserScreen::~BrowserScreen() {
+    // Leaving mid-download stops it; the engine removes the partial file.
+    if (progress_) {
+        progress_->cancel = true;
+    }
+    if (progress_timer_) {
+        lv_timer_delete(progress_timer_);
+    }
+    transfer_panel_.reset();
     list_.reset();
 }
 
@@ -71,6 +81,10 @@ void BrowserScreen::build_content(lv_obj_t* content) {
     list_ = std::make_unique<view::widgets::ListView>(
         content, view_model(), assets(), 0, 0, view::kScreenWidth, view::kContentHeight);
     list_->build();
+    // Over the whole screen, title bar included.
+    transfer_panel_ = std::make_unique<view::widgets::TransferPanel>(lv_obj_get_screen(content), view_model(), assets());
+    transfer_panel_->build();
+    download_dir_ = remote::default_download_dir();
     load();
 }
 
@@ -165,9 +179,10 @@ void BrowserScreen::update_key_bar() {
         key_bar().set_hints({{"Enter", "Retry"}, {"Esc", "Back"}});
         return;
     }
-    // File operations arrive in later phases; shown now so the layout is final.
+    // Upload, new folder, rename and delete arrive in later phases; shown
+    // now so the layout is final.
     key_bar().set_actions({
-        {'4', view::ICON_DOWNLOAD, false},
+        {'4', view::ICON_DOWNLOAD, state_ == State::Loaded && !list_->empty()},
         {'5', view::ICON_UPLOAD, false},
         {'6', view::ICON_FOLDER_PLUS, false},
         {'7', view::ICON_EDIT, false},
@@ -187,6 +202,14 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
         return false;
     }
     const bool press = phase == platform::KeyPhase::Press;
+
+    // While preparing or downloading, only Esc (cancel) does anything.
+    if (busy_ != Busy::None) {
+        if (key == LV_KEY_ESC && press) {
+            cancel_transfer();
+        }
+        return true;
+    }
 
     if (key == LV_KEY_ESC || platform::is_left(key, false)) {
         if (press) {
@@ -229,11 +252,13 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
             }
             return true;
         case '4':
+            start_download();
+            return true;
         case '5':
         case '6':
         case '7':
         case '8':
-            toast().show("File operations aren't built yet", view::widgets::ToastTone::Warning);
+            toast().show("This file operation isn't built yet", view::widgets::ToastTone::Warning);
             return true;
         default:
             return false;
@@ -249,8 +274,204 @@ void BrowserScreen::open_selected() {
         path_.push_back(entry->name);
         load();
     } else {
-        show_info();
+        start_download();
     }
+}
+
+namespace {
+
+// "~/Downloads/NetShares" for messages.
+std::string display_path(const std::string& path) {
+    const char* home = std::getenv("HOME");
+    if (home && *home && path.rfind(home, 0) == 0) {
+        return "~" + path.substr(std::strlen(home));
+    }
+    return path;
+}
+
+std::string summary(const remote::DownloadPlan& plan) {
+    const std::string size = remote::format_size(plan.total_bytes);
+    if (plan.files.size() == 1) {
+        return size;
+    }
+    return std::to_string(plan.files.size()) + " files, " + size;
+}
+
+} // namespace
+
+void BrowserScreen::start_download() {
+    const auto* entry = selected_entry();
+    if (!entry) {
+        return;
+    }
+    busy_ = Busy::Preparing;
+    progress_ = std::make_shared<remote::TransferProgress>();
+    transfer_panel_->show({"Preparing...", entry->name});
+
+    auto plan = std::make_shared<remote::DownloadPlan>();
+    const auto params = connect_params(view_model().active_server(), view_model().active_share());
+    const std::string remote_dir = remote::join_path(path_);
+    const std::vector<remote::Entry> selection{*entry};
+    const std::string name = entry->name;
+    const std::string dest = download_dir_;  // copied: the job must not touch `this`
+
+    worker().post([=, progress = progress_, alive = alive_token()](remote::RemoteFs& fs) {
+        std::string error;
+        bool ok = ensure_connected(fs, params, error) &&
+                  remote::plan_download(fs, remote_dir, selection, dest, *plan, error, &progress->cancel);
+        if (!ok && !progress->cancel) {
+            // The server may have dropped an idle connection: retry once.
+            error.clear();
+            ok = fs.connect(params, error) &&
+                 remote::plan_download(fs, remote_dir, selection, dest, *plan, error, &progress->cancel);
+        }
+        return [=]() {
+            if (alive.expired()) {
+                return;
+            }
+            transfer_panel_->hide();
+            busy_ = Busy::None;
+            if (progress->cancel) {
+                toast().show("Download cancelled");
+                return;
+            }
+            if (!ok) {
+                inform("Couldn't start the download: " + error, name);
+                return;
+            }
+            offer_download(plan, name);
+        };
+    });
+}
+
+void BrowserScreen::offer_download(std::shared_ptr<remote::DownloadPlan> plan, const std::string& name) {
+    if (plan->files.empty()) {
+        inform("Nothing to download: the folder is empty", name);
+        return;
+    }
+    const uint64_t free = remote::free_space(download_dir_);
+    if (free > 0 && plan->total_bytes > free) {
+        inform("Not enough space: needs " + remote::format_size(plan->total_bytes) + ", " +
+                   remote::format_size(free) + " free",
+               name);
+        return;
+    }
+
+    if (plan->conflicts == 0) {
+        confirm("Download " + summary(*plan) + "?", name, "Download", false,
+                [this, plan]() { begin_transfer(plan, remote::ConflictPolicy::Replace); });
+        return;
+    }
+
+    // Some files already exist in the download folder: ask once for all.
+    const std::string title = plan->conflicts == 1 ? std::string("Already downloaded")
+                                                   : std::to_string(plan->conflicts) + " files already exist";
+    std::vector<view::widgets::MenuItem> items;
+    items.push_back({view::ICON_COPY, "Keep both", "", [this, plan]() {
+                         begin_transfer(plan, remote::ConflictPolicy::KeepBoth);
+                     }});
+    items.push_back({view::ICON_REFRESH, "Replace", "", [this, plan]() {
+                         begin_transfer(plan, remote::ConflictPolicy::Replace);
+                     }});
+    if (plan->files.size() > plan->conflicts) {
+        items.push_back({view::ICON_SKIP, "Skip existing", "", [this, plan]() {
+                             begin_transfer(plan, remote::ConflictPolicy::Skip);
+                         }});
+    }
+    items.push_back({view::ICON_CANCEL, "Cancel", "", nullptr});
+    show_menu(title, std::move(items));
+}
+
+void BrowserScreen::begin_transfer(std::shared_ptr<remote::DownloadPlan> plan, remote::ConflictPolicy policy) {
+    busy_ = Busy::Downloading;
+    progress_ = std::make_shared<remote::TransferProgress>();
+    progress_->bytes_total = plan->total_bytes;
+    progress_->files_total = static_cast<uint32_t>(plan->files.size());
+    speed_ = 0;
+    speed_last_bytes_ = 0;
+    speed_last_tick_ = lv_tick_get();
+    transfer_panel_->show(transfer_status());
+    if (!progress_timer_) {
+        progress_timer_ = lv_timer_create(progress_timer_cb, 200, this);
+    }
+    lv_timer_resume(progress_timer_);
+
+    const auto params = connect_params(view_model().active_server(), view_model().active_share());
+    const std::string dest = download_dir_;
+
+    worker().post([=, progress = progress_, alive = alive_token()](remote::RemoteFs& fs) {
+        remote::DownloadResult result;
+        std::string error;
+        if (!ensure_connected(fs, params, error)) {
+            result.error = error;
+        } else {
+            result = remote::run_download(fs, *plan, dest, policy, *progress);
+        }
+        return [=]() {
+            if (alive.expired()) {
+                return;
+            }
+            lv_timer_pause(progress_timer_);
+            transfer_panel_->hide();
+            busy_ = Busy::None;
+            progress_.reset();
+
+            if (result.ok) {
+                std::string message = "Saved to " + display_path(dest);
+                if (result.skipped > 0) {
+                    message += " (" + std::to_string(result.skipped) + " skipped)";
+                }
+                toast().show(message, view::widgets::ToastTone::Success, 3500);
+            } else if (result.cancelled) {
+                toast().show("Download cancelled");
+            } else {
+                inform("Download failed: " + result.error, result.failed_item);
+            }
+        };
+    });
+}
+
+void BrowserScreen::cancel_transfer() {
+    if (progress_) {
+        progress_->cancel = true;
+    }
+    update_transfer_panel();
+}
+
+view::widgets::TransferStatus BrowserScreen::transfer_status() const {
+    view::widgets::TransferStatus status;
+    if (!progress_) {
+        return status;
+    }
+    status.title = busy_ == Busy::Preparing ? "Preparing..." : "Downloading";
+    status.current = progress_->current();
+    status.bytes_done = progress_->bytes_done;
+    status.bytes_total = progress_->bytes_total;
+    status.files_done = progress_->files_done;
+    status.files_total = progress_->files_total;
+    status.bytes_per_second = speed_;
+    status.cancelling = progress_->cancel;
+    return status;
+}
+
+void BrowserScreen::update_transfer_panel() {
+    if (!progress_ || busy_ != Busy::Downloading) {
+        return;
+    }
+    // Speed over roughly the last second, smoothed so it doesn't jump around.
+    const uint32_t elapsed = lv_tick_elaps(speed_last_tick_);
+    if (elapsed >= 1000) {
+        const uint64_t bytes = progress_->bytes_done;
+        const double instant = static_cast<double>(bytes - speed_last_bytes_) * 1000.0 / elapsed;
+        speed_ = speed_ > 0 ? speed_ * 0.5 + instant * 0.5 : instant;
+        speed_last_bytes_ = bytes;
+        speed_last_tick_ = lv_tick_get();
+    }
+    transfer_panel_->update(transfer_status());
+}
+
+void BrowserScreen::progress_timer_cb(lv_timer_t* timer) {
+    static_cast<BrowserScreen*>(lv_timer_get_user_data(timer))->update_transfer_panel();
 }
 
 void BrowserScreen::go_up() {
@@ -317,13 +538,13 @@ void BrowserScreen::show_info() {
 view::widgets::HelpContent BrowserScreen::help() const {
     return {"Browsing",
             {
-                {"F / X", "Move up / down"},
-                {"Enter / C", "Open folder (file: details)"},
+                {"Enter / C", "Open folder / download file"},
+                {"4", "Download file or folder"},
                 {"Esc / Z", "Up a folder (or to shares)"},
                 {"Tab", "Sort, hidden files, details"},
                 {"R", "Refresh"},
                 {"PgUp / PgDn", "Page through long folders"},
-                {"4 to 8", "File operations (coming)"},
+                {"5 to 8", "More file operations (coming)"},
             }};
 }
 
