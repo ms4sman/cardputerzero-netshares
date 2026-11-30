@@ -29,4 +29,10 @@ std::string describe_ssh_error(const std::string& detail, const std::string& hos
 // `connected` false means the connection itself is gone.
 std::string describe_sftp_status(int status, bool connected, const std::string& host);
 
+// WebDAV: an HTTP status the server answered with (4xx, 5xx, an unexpected 3xx).
+std::string describe_http_status(long status, const std::string& host);
+
+// WebDAV: a libcurl error (its CURLcode as an int, and curl's own text).
+std::string describe_curl_error(int code, const std::string& detail, const std::string& host);
+
 } // namespace remote

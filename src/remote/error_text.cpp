@@ -212,4 +212,65 @@ std::string describe_sftp_status(int status, bool connected, const std::string& 
     }
 }
 
+
+std::string describe_http_status(long status, const std::string& host) {
+    switch (status) {
+        case 401:
+            return "Wrong username or password";
+        case 403:
+            return "Access denied";
+        case 404:
+        case 410:
+            return "Not found (it may have been moved or deleted)";
+        case 405:
+            return "The server doesn't allow that here";
+        case 409:
+            return "The folder it goes in doesn't exist";
+        case 412:
+            return "Something with that name already exists";
+        case 413:
+            return "Too big for this server (or a proxy in front of it)";
+        case 423:
+            return "It's locked (open in another app?)";
+        case 500:
+            return host + " had an internal error";
+        case 502:
+        case 503:
+        case 504:
+            return host + " isn't available right now";
+        case 507:
+            return "Not enough space on the server";
+        default:
+            break;
+    }
+    if (status >= 300 && status < 400) {
+        return host + " redirected elsewhere: check the path";
+    }
+    return "The server answered " + std::to_string(status);
+}
+
+std::string describe_curl_error(int code, const std::string& detail, const std::string& host) {
+    // CURLcode values (stable in libcurl's ABI).
+    switch (code) {
+        case 6:  // COULDNT_RESOLVE_HOST
+            return "Couldn't find " + host + ". Try its IP address";
+        case 7:  // COULDNT_CONNECT
+            return contains(detail, "refused") ? host + " refused the connection. Check the port"
+                                               : "Can't reach " + host + ". Check Wi-Fi and the address";
+        case 28:  // OPERATION_TIMEDOUT
+            return host + " didn't respond in time";
+        case 35:  // SSL_CONNECT_ERROR
+            return "Couldn't start a secure connection to " + host + " (does it speak HTTPS?)";
+        case 60:  // PEER_FAILED_VERIFICATION
+            return host + "'s certificate isn't trusted";
+        case 52:  // GOT_NOTHING
+        case 55:  // SEND_ERROR
+        case 56:  // RECV_ERROR
+            return "The connection to " + host + " was lost";
+        default:
+            break;
+    }
+    return detail.empty() ? "Couldn't connect to " + host : detail;
+}
+
 } // namespace remote

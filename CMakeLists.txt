@@ -453,10 +453,11 @@ target_include_directories(${PROJECT_NAME}_model
 )
 
 # ====================================================
-# Remote file access (RemoteFs, SMB and SFTP backends, worker thread). No LVGL.
+# Remote file access (RemoteFs, SMB, SFTP and WebDAV backends, worker thread). No LVGL.
 # ====================================================
 include(cmake/libsmb2.cmake)
 include(cmake/libssh.cmake)
+include(cmake/webdav.cmake)
 find_package(Threads REQUIRED)
 
 file(GLOB_RECURSE REMOTE_SOURCES CONFIGURE_DEPENDS
@@ -479,6 +480,8 @@ target_link_libraries(${PROJECT_NAME}_remote
     PRIVATE
         netshares_smb2
         netshares_ssh
+        netshares_curl
+        netshares_expat
 )
 
 # ====================================================
@@ -695,6 +698,11 @@ endif()
 #   netshares-sftpcheck [--ciphers ...] [--windows ...] <host[:port]> <user> [path]
 add_executable(netshares-sftpcheck tools/sftpcheck.cpp)
 target_link_libraries(netshares-sftpcheck PRIVATE ${PROJECT_NAME}_remote)
+
+# WebDAV check and speed test against a real server, built for the device too (not packaged):
+#   netshares-davcheck [--http] [--tls13 ...] <host[:port]> <user> <webdav path> [path]
+add_executable(netshares-davcheck tools/davcheck.cpp)
+target_link_libraries(netshares-davcheck PRIVATE ${PROJECT_NAME}_remote)
 
 # Package deb
 include(cmake/cm0-package.cmake)

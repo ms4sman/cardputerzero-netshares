@@ -29,6 +29,7 @@ jobs:
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential cmake ninja-build git ca-certificates pkg-config procps \
             libpng-dev libjpeg-dev libfmt-dev libsdl2-dev libfreetype-dev zlib1g-dev libsmb2-dev libssh-dev \
+            libcurl4-openssl-dev libexpat1-dev \
             samba smbclient openssh-server
 
       - uses: actions/checkout@v4

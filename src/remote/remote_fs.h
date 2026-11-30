@@ -2,8 +2,8 @@
  * SPDX-License-Identifier: MIT
  *
  * Protocol-independent access to a remote file server. The UI only talks to
- * this interface; SMB (libsmb2) is one backend, and SFTP/WebDAV/NFS/FTP can
- * be added as others.
+ * this interface; SMB (libsmb2), SFTP (libssh) and WebDAV (libcurl) are its
+ * backends.
  *
  * Every call blocks on the network, so only call these from the worker
  * thread (see worker.h), never from the LVGL thread.
@@ -22,6 +22,7 @@ namespace remote {
 enum class Protocol {
     Smb,
     Sftp,
+    WebDav,
 };
 
 struct ConnectParams {
@@ -30,6 +31,7 @@ struct ConnectParams {
     uint16_t port = 445;
     // SMB: the share; empty means server only (e.g. to list shares).
     // SFTP: the folder browsing starts in; empty means the user's home.
+    // WebDAV: the server's WebDAV path ("remote.php/dav/files/me"); empty = "/".
     std::string share;
     std::string username;
     std::string password;
@@ -38,6 +40,7 @@ struct ConnectParams {
     // passphrase (empty if none). Empty: log in with the password.
     std::string key_file;
     bool guest = false;     // SMB only
+    bool tls = true;        // WebDAV only: HTTPS (false: plain HTTP)
     // SFTP: a host key the user has just chosen to trust, as "SHA256:<base64>".
     // If the server's key is unknown and matches it, it's saved as trusted
     // and the connection goes ahead. It never overrides a changed key. Not
@@ -47,7 +50,7 @@ struct ConnectParams {
     bool operator==(const ConnectParams& other) const {
         return protocol == other.protocol && host == other.host && port == other.port && share == other.share &&
                username == other.username && password == other.password && domain == other.domain &&
-               key_file == other.key_file && guest == other.guest;
+               key_file == other.key_file && guest == other.guest && tls == other.tls;
     }
     bool operator!=(const ConnectParams& other) const { return !(*this == other); }
 };
@@ -164,9 +167,19 @@ struct SftpOptions {
 
 std::unique_ptr<RemoteFs> make_sftp_fs(const SftpOptions& options = {});
 
+struct WebDavOptions {
+    // OpenSSL cipher preferences, for speed tests; empty for the built-in
+    // order (ChaCha20 first: the CardputerZero has no AES instructions).
+    std::string tls13_ciphers;  // e.g. "TLS_AES_128_GCM_SHA256"
+    std::string tls12_ciphers;  // e.g. "ECDHE-RSA-AES128-GCM-SHA256"
+};
+
+std::unique_ptr<RemoteFs> make_webdav_fs(const WebDavOptions& options = {});
+
 // What the app uses: one RemoteFs that connects with the backend named by
 // ConnectParams::protocol and sends every later call to it.
 std::unique_ptr<RemoteFs> make_remote_fs(const SftpOptions& sftp_options = {});
-std::unique_ptr<RemoteFs> make_routing_fs(std::unique_ptr<RemoteFs> smb, std::unique_ptr<RemoteFs> sftp);
+std::unique_ptr<RemoteFs> make_routing_fs(std::unique_ptr<RemoteFs> smb, std::unique_ptr<RemoteFs> sftp,
+                                          std::unique_ptr<RemoteFs> webdav = nullptr);
 
 } // namespace remote

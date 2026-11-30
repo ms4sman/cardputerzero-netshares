@@ -4,7 +4,7 @@
  * One RemoteFs over several backends. The worker owns a single RemoteFs;
  * this one picks the backend on connect() from ConnectParams::protocol and
  * sends every later call to it, so screens never need to know which
- * protocol a server uses. Connecting with one backend drops the other's
+ * protocol a server uses. Connecting with one backend drops the others'
  * connection: the app has one connection at a time.
  */
 
@@ -15,8 +15,8 @@ namespace {
 
 class RoutingFs final : public RemoteFs {
 public:
-    RoutingFs(std::unique_ptr<RemoteFs> smb, std::unique_ptr<RemoteFs> sftp)
-        : smb_(std::move(smb)), sftp_(std::move(sftp)) {}
+    RoutingFs(std::unique_ptr<RemoteFs> smb, std::unique_ptr<RemoteFs> sftp, std::unique_ptr<RemoteFs> webdav)
+        : smb_(std::move(smb)), sftp_(std::move(sftp)), webdav_(std::move(webdav)) {}
 
     Protocol protocol() const override { return current_; }
 
@@ -25,14 +25,22 @@ public:
     }
 
     bool connect(const ConnectParams& params, std::string& error) override {
-        other(params.protocol).disconnect();
+        // One connection at a time: drop the other backends'.
+        for (RemoteFs* fs : {smb_.get(), sftp_.get(), webdav_.get()}) {
+            if (fs && fs != &backend(params.protocol)) {
+                fs->disconnect();
+            }
+        }
         current_ = params.protocol;
         return active().connect(params, error);
     }
 
     void disconnect() override {
-        smb_->disconnect();
-        sftp_->disconnect();
+        for (RemoteFs* fs : {smb_.get(), sftp_.get(), webdav_.get()}) {
+            if (fs) {
+                fs->disconnect();
+            }
+        }
     }
 
     HostKeyProblem host_key_problem() const override { return active().host_key_problem(); }
@@ -65,23 +73,33 @@ public:
     uint64_t free_space(const std::string& path) override { return active().free_space(path); }
 
 private:
-    RemoteFs& backend(Protocol protocol) const { return protocol == Protocol::Sftp ? *sftp_ : *smb_; }
-    RemoteFs& other(Protocol protocol) const { return protocol == Protocol::Sftp ? *smb_ : *sftp_; }
+    // Without a WebDAV backend (in tests), WebDAV calls go to SMB, which
+    // fails them: it has no such connection.
+    RemoteFs& backend(Protocol protocol) const {
+        switch (protocol) {
+            case Protocol::Sftp: return *sftp_;
+            case Protocol::WebDav: return webdav_ ? *webdav_ : *smb_;
+            case Protocol::Smb:
+            default: return *smb_;
+        }
+    }
     RemoteFs& active() const { return backend(current_); }
 
     std::unique_ptr<RemoteFs> smb_;
     std::unique_ptr<RemoteFs> sftp_;
+    std::unique_ptr<RemoteFs> webdav_;
     Protocol current_{Protocol::Smb};
 };
 
 } // namespace
 
-std::unique_ptr<RemoteFs> make_routing_fs(std::unique_ptr<RemoteFs> smb, std::unique_ptr<RemoteFs> sftp) {
-    return std::make_unique<RoutingFs>(std::move(smb), std::move(sftp));
+std::unique_ptr<RemoteFs> make_routing_fs(std::unique_ptr<RemoteFs> smb, std::unique_ptr<RemoteFs> sftp,
+                                          std::unique_ptr<RemoteFs> webdav) {
+    return std::make_unique<RoutingFs>(std::move(smb), std::move(sftp), std::move(webdav));
 }
 
 std::unique_ptr<RemoteFs> make_remote_fs(const SftpOptions& sftp_options) {
-    return make_routing_fs(make_smb_fs(), make_sftp_fs(sftp_options));
+    return make_routing_fs(make_smb_fs(), make_sftp_fs(sftp_options), make_webdav_fs());
 }
 
 } // namespace remote

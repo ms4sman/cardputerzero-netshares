@@ -14,7 +14,7 @@ wsl --install -d Debian
 sudo apt update
 sudo apt install -y build-essential cmake ninja-build git \
   libpng-dev libjpeg-dev libfmt-dev libsdl2-dev libfreetype-dev zlib1g-dev \
-  crossbuild-essential-arm64 dpkg-dev libsmb2-dev libssh-dev \
+  crossbuild-essential-arm64 dpkg-dev libsmb2-dev libssh-dev libcurl4-openssl-dev libexpat1-dev \
   samba smbclient openssh-server   # local SMB and SFTP servers for testing
 cmake --version   # must be 3.31 or newer
 ```
@@ -100,6 +100,17 @@ NETSHARES_PASSWORD='...' ./build/linux-x86-64/Debug/netshares-sftpcheck --host-k
 
 Without `--host-key` it stops and prints the server's key. Compare it with the server's own
 (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server) before using it.
+
+### WebDAV (in progress)
+
+WebDAV is being built on the `webdav` branch (see [WEBDAV.md](WEBDAV.md)). To check a real server from
+the command line, give it the WebDAV URL (Nextcloud shows it under Files → Settings → WebDAV) and a
+user; the password comes from `NETSHARES_PASSWORD`, or from `~/.config/netshares-test/webdav-password`:
+
+```shell
+./build/linux-x86-64/Debug/netshares-davcheck https://cloud.example.com/remote.php/dav/files/me/ me [folder or file]
+# A file is downloaded (and discarded) to time it; --tls13 compares TLS 1.3 cipher lists, --mib limits it.
+```
 
 ### Scripted UI runs
 

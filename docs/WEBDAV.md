@@ -1,6 +1,7 @@
 # WebDAV support: design
 
-Status: planned (2026-11-30), on the `webdav` branch; decisions agreed (see the end). Next: phase 1.
+Status: phase 1 done on the `webdav` branch (2026-11-30), tested from the PC; the speed test on the device
+is still to do. Next: phase 2.
 
 ## Goal
 
@@ -101,6 +102,12 @@ The CardputerZero's CPU has no AES instructions (see SFTP.md). TLS 1.3 offers Ch
 libcurl can ask for it first (`CURLOPT_TLS13_CIPHERS`, `CURLOPT_SSL_CIPHER_LIST`). Phase 1 measures a
 download over HTTPS on the device, with and without that preference, against SFTP's ~4.5 MiB/s.
 
+First numbers (2026-11-30), from the PC (which has AES instructions) to the owner's Nextcloud through
+Cloudflare, 29 MiB file, debug build: 5.0–6.7 MiB/s with ChaCha20 first, 7.5–7.9 MiB/s with AES-128-GCM.
+That route is limited by the internet connection and Cloudflare, not the cipher; the device run decides.
+Connecting took about 0.5 s and a listing about 0.4 s once the server was warm. Downloads were
+checked byte for byte against curl.
+
 ## Notes from a real server
 
 First look at the owner's Nextcloud (2026-11-30), reached through a reverse proxy behind Cloudflare:
@@ -150,5 +157,6 @@ Agreed with the owner on 2026-11-30:
 4. **No Nextcloud preset** for now: the generic WebDAV fields plus pasting a full URL. A preset can come
    later if typing the path proves to be a nuisance.
 5. **Test servers:** Apache `mod_dav` locally and in CI; on the device, the owner's Nextcloud (a Docker
-. **Chunked uploads later:** plain `PUT` first, with a clear message when a proxy refuses a big file;
+   container on Unraid).
+6. **Chunked uploads later:** plain `PUT` first, with a clear message when a proxy refuses a big file;
    Nextcloud's chunked upload goes on the roadmap.

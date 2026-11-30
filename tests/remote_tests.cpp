@@ -12,6 +12,7 @@
  * NETSHARES_TEST_SFTP_PORT).
  */
 
+#include "dav_protocol.h"
 #include "download.h"
 #include "file_ops.h"
 #include "upload.h"
@@ -1345,6 +1346,102 @@ void test_remove_partial_files() {
 #endif
 }
 
+void test_dav_protocol() {
+    using remote::DavResource;
+    std::vector<DavResource> found;
+    std::string error;
+
+    // Nextcloud style: "d:" prefix, extra namespaces, encoded hrefs, quota -3.
+    const std::string nextcloud =
+        "<?xml version=\"1.0\"?>\n"
+        "<d:multistatus xmlns:d=\"DAV:\" xmlns:s=\"http://sabredav.org/ns\" xmlns:oc=\"http://owncloud.org/ns\">"
+        "<d:response><d:href>/remote.php/dav/files/me/</d:href><d:propstat><d:prop>"
+        "<d:getlastmodified>Mon, 30 Nov 2026 16:10:10 GMT</d:getlastmodified>"
+        "<d:resourcetype><d:collection/></d:resourcetype><d:quota-available-bytes>-3</d:quota-available-bytes>"
+        "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+        "<d:response><d:href>/remote.php/dav/files/me/Nextcloud%20Manual.pdf</d:href><d:propstat><d:prop>"
+        "<d:getlastmodified>Mon, 30 Nov 2026 16:12:09 GMT</d:getlastmodified>"
+        "<d:getcontentlength>30411600</d:getcontentlength><d:resourcetype/>"
+        "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat>"
+        "<d:propstat><d:prop><d:quota-available-bytes/></d:prop>"
+        "<d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response>"
+        "<d:response><d:href>/remote.php/dav/files/me/Photos/</d:href><d:propstat><d:prop>"
+        "<d:resourcetype><d:collection/></d:resourcetype><d:quota-available-bytes>1048576</d:quota-available-bytes>"
+        "</d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response>"
+        "</d:multistatus>";
+    CHECK(remote::parse_multistatus(nextcloud, found, error));
+    CHECK(found.size() == 3);
+    if (found.size() == 3) {
+        CHECK(found[0].path == "/remote.php/dav/files/me" && found[0].is_dir && found[0].quota_available == -3);
+        CHECK(found[0].modified == 1796055010);  // 2026-11-30 16:10:10 UTC
+        CHECK(found[1].path == "/remote.php/dav/files/me/Nextcloud Manual.pdf" && !found[1].is_dir);
+        CHECK(found[1].size == 30411600 && found[1].quota_available == -1);  // the 404 propstat doesn't count
+        CHECK(found[2].is_dir && found[2].quota_available == 1048576);
+    }
+
+    // Apache style: other prefixes, an absolute href, non-ASCII names, a
+    // property only in a 404 propstat.
+    const std::string apache =
+        "<?xml version=\"1.0\" encoding=\"utf-8\"?>\n"
+        "<D:multistatus xmlns:D=\"DAV:\" xmlns:ns0=\"DAV:\">"
+        "<D:response xmlns:lp1=\"DAV:\"><D:href>http://nas:8080/dav/M%C3%BCsik%20%26%20more/</D:href>"
+        "<D:propstat><D:prop><lp1:resourcetype><D:collection/></lp1:resourcetype></D:prop>"
+        "<D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"
+        "<D:response><D:href>/dav/M%C3%BCsik%20%26%20more/a%2Bb.txt</D:href>"
+        "<D:propstat><D:prop><lp1:getcontentlength xmlns:lp1=\"DAV:\">5</lp1:getcontentlength>"
+        "<D:resourcetype/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat>"
+        "<D:propstat><D:prop><D:getcontentlength>999</D:getcontentlength></D:prop>"
+        "<D:status>HTTP/1.1 404 Not Found</D:status></D:propstat></D:response>"
+        "</D:multistatus>";
+    CHECK(remote::parse_multistatus(apache, found, error));
+    CHECK(found.size() == 2);
+    if (found.size() == 2) {
+        CHECK(found[0].path == "/dav/M\xC3\xBCsik & more" && found[0].is_dir);
+        CHECK(found[1].path == "/dav/M\xC3\xBCsik & more/a+b.txt" && found[1].size == 5);
+    }
+
+    CHECK(!remote::parse_multistatus("<html>nope", found, error) && found.empty());
+    CHECK(!remote::parse_multistatus("<html><body>Login</body></html>", found, error));
+    CHECK(error == "The server's answer isn't a WebDAV listing");
+
+    // Paths.
+    CHECK(remote::encode_path("/a b/M\xC3\xBCsik/x+y&z.txt") == "/a%20b/M%C3%BCsik/x%2By%26z.txt");
+    CHECK(remote::encode_path("/keep-this_.~/") == "/keep-this_.~/");
+    CHECK(remote::decode_path("a%20b%2") == "a b%2" && remote::decode_path("%zz") == "%zz");
+    CHECK(remote::href_path("https://h/dav//x/") == "/dav/x");
+    CHECK(remote::href_path("/") == "/" && remote::href_path("") == "/");
+    CHECK(remote::normalize_root("remote.php/dav/files/me/") == "/remote.php/dav/files/me");
+    CHECK(remote::normalize_root("") == "/" && remote::normalize_root(" / ") == "/");
+    CHECK(remote::decode_path(remote::encode_path("100% sure?#")) == "100% sure?#");
+
+    // Dates.
+    CHECK(remote::parse_http_date("Thu, 01 Jan 1970 00:00:00 GMT") == 0);
+    CHECK(remote::parse_http_date("Sat, 29 Feb 2020 12:00:00 GMT") == 1582977600);
+    CHECK(remote::parse_http_date("Mon, 30 Nov 2026 16:10:10 GMT") == 1796055010);
+    CHECK(remote::parse_http_date("yesterday") == 0 && remote::parse_http_date("") == 0);
+
+    // A pasted URL.
+    bool tls = false;
+    std::string host;
+    std::string path;
+    CHECK(remote::split_dav_url("https://cloud.example.com/remote.php/dav/files/me/", tls, host, path));
+    CHECK(tls && host == "cloud.example.com" && path == "/remote.php/dav/files/me");
+    CHECK(remote::split_dav_url("http://nas:5005", tls, host, path) && !tls && host == "nas:5005" && path == "/");
+    CHECK(remote::split_dav_url(" https://me@cloud/dav ", tls, host, path) && host == "cloud" && path == "/dav");
+    CHECK(!remote::split_dav_url("cloud.example.com", tls, host, path));
+    CHECK(!remote::split_dav_url("ftp://x/", tls, host, path));
+    CHECK(!remote::split_dav_url("https:///path", tls, host, path));
+
+    // Error text.
+    CHECK(remote::describe_http_status(401, "cloud") == "Wrong username or password");
+    CHECK(remote::describe_http_status(413, "cloud") == "Too big for this server (or a proxy in front of it)");
+    CHECK(remote::describe_http_status(301, "cloud") == "cloud redirected elsewhere: check the path");
+    CHECK(remote::describe_http_status(418, "cloud") == "The server answered 418");
+    CHECK(remote::describe_curl_error(6, "", "cloud") == "Couldn't find cloud. Try its IP address");
+    CHECK(remote::describe_curl_error(60, "", "cloud") == "cloud's certificate isn't trusted");
+    CHECK(remote::describe_curl_error(99, "odd", "cloud") == "odd");
+}
+
 int main() {
     test_describe_error();
     test_nt_status_from_text();
@@ -1354,6 +1451,7 @@ int main() {
     test_remove_partial_files();
     test_sftp_error_text();
     test_sftp_name_rules();
+    test_dav_protocol();
     test_routing_fs();
     test_upload_engine();
     test_file_ops();
