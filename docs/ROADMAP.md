@@ -119,11 +119,12 @@ Guest access is tested against a local Samba server but not yet against Unraid.
 
 ## Later
 
-- SFTP, with key files (done on `dev`, to be released as 1.1; see [SFTP.md](SFTP.md)); WebDAV, NFS (libnfs,
+- SFTP, with key files (done on `dev`, to be released as 1.1; see [SFTP.md](SFTP.md)); WebDAV (being planned, see [WEBDAV.md](WEBDAV.md)), NFS (libnfs,
   user space), FTP/FTPS.
 - Remove stray `.netshares-part` / `.netshares-old` files left on a server when the app is killed mid-upload
   (the device side is cleaned at startup).
 - Server discovery (mDNS / WS-Discovery); last connection result in the server list.
 - Selecting several files at once; resuming transfers; a transfer queue.
+- WebDAV: Nextcloud's chunked upload, for files over a proxy's size limit (Cloudflare: 100 MB).
 - USB drives in the upload picker (the SD card is the root file system; a stick mounts elsewhere).
 - Text and image preview.
