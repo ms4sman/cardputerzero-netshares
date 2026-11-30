@@ -71,7 +71,7 @@ DejaVu Sans Mono for sizes, at least 12 px (store guideline).
 | Everywhere | `Esc` back / cancel (on the server list, hold to exit). `Fn`+`H` help for the current screen. |
 | Lists | `F`/`X` or Up/Down move (hold to scroll), `Z`/`C` or Left/Right, PgUp/PgDn page, `Enter` open |
 | Server list | `4` connect, `5` add, `6` edit, `8` delete, `Tab` settings |
-| Share browser | `4` download, `5` upload here, `6` new folder, `7` rename, `8` delete. `Tab`: details, sort, show hidden, refresh |
+| Share browser | `4` download, `5` upload here, `6` new folder, `7` rename, `8` delete. `Space` marks several items for `4`, `5` (in the picker) and `8`; `Esc` clears marks first. `Tab`: details, sort, show hidden, select all, refresh |
 | Upload picker | `5` (or `Enter` on a file) upload, `Enter` open folder, `Esc` up / back to the share |
 | Forms | Letters type. A hint bar at the bottom: `Tab` next field, `Enter` save, `Esc` cancel. `Space` ticks a box |
 
@@ -125,7 +125,10 @@ Guest access is tested against a local Samba server but not yet against Unraid.
 - Remove stray `.netshares-part` / `.netshares-old` files left on a server when the app is killed mid-upload
   (the device side is cleaned at startup).
 - Server discovery (mDNS / WS-Discovery); last connection result in the server list.
-- Selecting several files at once; resuming transfers; a transfer queue.
+- Selecting several files at once: done on the `multi-select` branch (Space marks and moves down, Esc
+  clears the marks first, marks stay in the current folder; Enter, rename and details act on the cursor
+  item). Resuming transfers; a transfer queue.
+- Maybe later: carrying a selection across folders.
 - WebDAV: Nextcloud's chunked upload, for files over a proxy's size limit (Cloudflare: 100 MB).
 - USB drives in the upload picker (the SD card is the root file system; a stick mounts elsewhere).
 - Text and image preview.

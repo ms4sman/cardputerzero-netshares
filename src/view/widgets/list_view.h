@@ -28,6 +28,7 @@ struct ListItem {
     const char* icon = nullptr;  // Phosphor icon, or nullptr
     std::string text;
     std::string detail;          // right-aligned, muted (size, host, ...)
+    bool marked = false;         // ticked for an action on several items (drawn with a ticked box)
 };
 
 class ListView : public BaseWidgets {
@@ -52,6 +53,10 @@ public:
     std::size_t selected() const { return selected_; }
     void set_selected(std::size_t index);
 
+    // Ticks or unticks one item (see ListItem::marked) without resetting the list.
+    void set_marked(std::size_t index, bool marked);
+    bool marked(std::size_t index) const { return index < items_.size() && items_[index].marked; }
+
     // Moves the selection for Up/Down (and F/X), PageUp/PageDown, Home/End.
     // Returns true if the key was a navigation key.
     bool handle_key(uint32_t key);
@@ -64,6 +69,7 @@ private:
         lv_obj_t* detail{nullptr};
         std::size_t bound_index{static_cast<std::size_t>(-1)};
         bool bound_selected{false};
+        bool bound_marked{false};
     };
 
     void render();

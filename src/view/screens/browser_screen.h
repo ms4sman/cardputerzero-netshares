@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -61,6 +62,17 @@ private:
     const remote::Entry* selected_entry() const;
     std::string selected_name() const;
 
+    // Marking several items (Space): the marked entries in list order, or
+    // the one under the cursor when nothing is marked.
+    std::vector<remote::Entry> chosen_entries() const;
+    void toggle_mark();
+    void mark_all();
+    void clear_marks();
+    // "photo.jpg", or "3 items" when several are chosen.
+    static std::string describe(const std::vector<remote::Entry>& entries);
+    // "a.jpg, b.jpg and 3 more".
+    static std::string describe_list(const std::vector<remote::Entry>& entries);
+
     // Upload picker.
     void enter_picker();
     void leave_picker(const std::string& select_remote = {});
@@ -76,6 +88,7 @@ private:
     void new_folder();
     void rename_selected();
     void delete_selected();
+    void delete_marked();
     void ask_conflicts(std::size_t conflicts, std::size_t files, const std::string& question, const std::string& name,
                        const std::string& verb, std::function<void(remote::ConflictPolicy)> go);
     void run_transfer(const std::string& title, TransferJob job,
@@ -93,6 +106,7 @@ private:
     std::vector<std::string> path_;           // remote folders below the share root
     std::vector<remote::Entry> all_entries_;  // as listed, before filtering
     std::vector<remote::Entry> entries_;      // as shown
+    std::set<std::string> marked_;            // names marked in this folder
     uint32_t generation_{0};                  // ignores results of superseded loads
 
     bool picking_{false};

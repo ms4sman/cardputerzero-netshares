@@ -8,6 +8,7 @@
 #include "base_viewmodel.h"
 #include "keys.h"
 #include "theme.h"
+#include "ui_const.h"
 
 #include <algorithm>
 #include <utility>
@@ -145,6 +146,14 @@ void ListView::set_items(std::vector<ListItem> items, std::size_t selected) {
     set_selected(selected);
 }
 
+void ListView::set_marked(std::size_t index, bool marked) {
+    if (index >= items_.size() || items_[index].marked == marked) {
+        return;
+    }
+    items_[index].marked = marked;
+    render();
+}
+
 void ListView::set_selection_color(lv_color_t color) {
     for (auto& row : rows_) {
         lv_obj_set_style_bg_color(row.box, color, 0);
@@ -246,13 +255,14 @@ void ListView::render() {
 
 void ListView::bind_row(Row& row, std::size_t index) {
     const bool selected = index == selected_;
-    if (row.bound_index == index && row.bound_selected == selected) {
+    if (row.bound_index == index && row.bound_selected == selected && row.bound_marked == items_[index].marked) {
         return;  // unchanged: avoid restarting the long-name scroll animation
     }
     const auto colors = palette(view_model_.is_dark_mode());
     const auto& item = items_[index];
 
-    lv_label_set_text(row.icon, item.icon ? item.icon : "");
+    // A marked item shows a ticked box instead of its type icon.
+    lv_label_set_text(row.icon, item.marked ? ICON_CHECKBOX_ON : item.icon ? item.icon : "");
     lv_label_set_text(row.detail, item.detail.c_str());
     lv_label_set_text(row.text, item.text.c_str());
 
@@ -263,14 +273,16 @@ void ListView::bind_row(Row& row, std::size_t index) {
     lv_obj_set_width(row.text, row_width - kTextX - 6 - detail_width);
 
     // Selected: highlighted row, white text, accent icon, long names scroll.
-    // Others: muted text, as in the Files app.
+    // Others: muted text, as in the Files app. Marked items keep the accent
+    // tick and white text, so they stand out from the rest.
     lv_obj_set_style_bg_opa(row.box, selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    lv_obj_set_style_text_color(row.text, selected ? colors.text : colors.text_disabled, 0);
-    lv_obj_set_style_text_color(row.icon, selected ? colors.primary : colors.text_disabled, 0);
+    lv_obj_set_style_text_color(row.text, selected || item.marked ? colors.text : colors.text_disabled, 0);
+    lv_obj_set_style_text_color(row.icon, selected || item.marked ? colors.primary : colors.text_disabled, 0);
     lv_label_set_long_mode(row.text, selected ? LV_LABEL_LONG_SCROLL_CIRCULAR : LV_LABEL_LONG_DOT);
 
     row.bound_index = index;
     row.bound_selected = selected;
+    row.bound_marked = item.marked;
 }
 
 void ListView::update_scrollbar() {

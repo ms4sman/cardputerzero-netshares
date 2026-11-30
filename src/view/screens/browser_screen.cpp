@@ -107,14 +107,18 @@ void BrowserScreen::build_content(lv_obj_t* content) {
 // --- Listing ------------------------------------------------------------------
 
 void BrowserScreen::update_title() {
+    // "3 selected · Photos" while items are marked: the count first, since a
+    // long title is cut off or scrolls.
+    const std::string marks =
+        marked_.empty() ? std::string() : std::to_string(marked_.size()) + " selected  \xC2\xB7  ";
     const std::string remote_location = location();
     if (!picking_) {
-        view_model().set_title(remote_location.c_str());
+        view_model().set_title((marks + remote_location).c_str());
         return;
     }
     // "~/Downloads → media/Music": where from, and where to.
     const std::string local = display_path(local_dir());
-    view_model().set_title((local + " \xE2\x86\x92 " + remote_location).c_str());
+    view_model().set_title((marks + local + " \xE2\x86\x92 " + remote_location).c_str());
 }
 
 void BrowserScreen::load(const std::string& select_name) {
@@ -293,6 +297,9 @@ void BrowserScreen::apply_view(const std::string& select_name) {
     const auto order = view_model().sort_order();
     remote::sort_entries(entries_, sort_key(order));
 
+    // Marks are kept by name across a refresh or a new sort; one that's no
+    // longer shown (deleted, or a hidden file now filtered out) is dropped.
+    std::set<std::string> still_marked;
     std::vector<view::widgets::ListItem> items;
     items.reserve(entries_.size());
     std::size_t selected = 0;
@@ -304,12 +311,18 @@ void BrowserScreen::apply_view(const std::string& select_name) {
         } else if (!entry.is_dir) {
             detail = remote::format_size(entry.size);
         }
-        items.push_back({icon_for(entry), entry.name, detail});
+        const bool marked = marked_.count(entry.name) > 0;
+        if (marked) {
+            still_marked.insert(entry.name);
+        }
+        items.push_back({icon_for(entry), entry.name, detail, marked});
         if (!select_name.empty() && entry.name == select_name) {
             selected = i;
         }
     }
+    marked_ = std::move(still_marked);
     list_->set_items(std::move(items), selected);
+    update_title();
 
     const bool all_hidden = entries_.empty() && !all_entries_.empty();
     list_->set_empty_message("This folder is empty",
@@ -362,6 +375,69 @@ std::string BrowserScreen::selected_name() const {
     return entry ? entry->name : std::string{};
 }
 
+std::vector<remote::Entry> BrowserScreen::chosen_entries() const {
+    std::vector<remote::Entry> chosen;
+    if (marked_.empty()) {
+        if (const auto* entry = selected_entry()) {
+            chosen.push_back(*entry);
+        }
+        return chosen;
+    }
+    for (const auto& entry : entries_) {
+        if (marked_.count(entry.name)) {
+            chosen.push_back(entry);
+        }
+    }
+    return chosen;
+}
+
+std::string BrowserScreen::describe(const std::vector<remote::Entry>& entries) {
+    if (entries.size() == 1) {
+        return entries.front().name;
+    }
+    return std::to_string(entries.size()) + " items";
+}
+
+// Space: marks or unmarks the item under the cursor, then moves down, so a
+// run of items is Space, Space, Space.
+void BrowserScreen::toggle_mark() {
+    const auto* entry = selected_entry();
+    if (!entry) {
+        return;
+    }
+    const std::size_t index = list_->selected();
+    const bool mark = marked_.count(entry->name) == 0;
+    if (mark) {
+        marked_.insert(entry->name);
+    } else {
+        marked_.erase(entry->name);
+    }
+    list_->set_marked(index, mark);
+    if (index + 1 < list_->count()) {
+        list_->set_selected(index + 1);
+    }
+    update_title();
+}
+
+void BrowserScreen::mark_all() {
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        marked_.insert(entries_[i].name);
+        list_->set_marked(i, true);
+    }
+    update_title();
+}
+
+void BrowserScreen::clear_marks() {
+    if (marked_.empty()) {
+        return;
+    }
+    marked_.clear();
+    for (std::size_t i = 0; i < entries_.size(); ++i) {
+        list_->set_marked(i, false);
+    }
+    update_title();
+}
+
 // --- Keys and navigation --------------------------------------------------------
 
 bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
@@ -380,7 +456,13 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
 
     if (key == LV_KEY_ESC || platform::is_left(key, false)) {
         if (press) {
-            go_up();
+            if (!marked_.empty()) {
+                // Back out of the selection first, like a phone's Back.
+                clear_marks();
+                toast().show("Selection cleared");
+            } else {
+                go_up();
+            }
         }
         return true;
     }
@@ -392,6 +474,11 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
     }
 
     switch (key) {
+        case ' ':
+            if (state_ == State::Loaded) {
+                toggle_mark();
+            }
+            return true;
         case LV_KEY_ENTER:
             if (state_ == State::Failed && !picking_) {
                 load();
@@ -455,6 +542,7 @@ void BrowserScreen::open_selected() {
         return;
     }
     if (entry->is_dir) {
+        marked_.clear();  // marks belong to the folder they were made in
         if (picking_) {
             local_path_.push_back(entry->name);
             load_local();
@@ -470,6 +558,7 @@ void BrowserScreen::open_selected() {
 }
 
 void BrowserScreen::go_up() {
+    marked_.clear();
     if (picking_) {
         if (local_path_.empty()) {
             leave_picker();
@@ -491,6 +580,7 @@ void BrowserScreen::go_up() {
 
 void BrowserScreen::enter_picker() {
     remote_selection_ = selected_name();
+    marked_.clear();
     picking_ = true;
     picker_root_ = view_model().upload_dir();  // the setting, or the home folder
     local_path_.clear();
@@ -499,6 +589,7 @@ void BrowserScreen::enter_picker() {
 
 void BrowserScreen::leave_picker(const std::string& select_remote) {
     picking_ = false;
+    marked_.clear();
     load(select_remote.empty() ? remote_selection_ : select_remote);
 }
 
@@ -531,6 +622,13 @@ void BrowserScreen::show_actions() {
                          view_model().set_show_hidden(!hidden);
                          apply_view(keep);
                      }});
+    if (!entries_.empty() && marked_.size() < entries_.size()) {
+        items.push_back({view::ICON_CHECKBOX_ON, "Select all", "", [this]() { mark_all(); }});
+    }
+    if (!marked_.empty()) {
+        items.push_back({view::ICON_CHECKBOX_OFF, "Clear selection", std::to_string(marked_.size()),
+                         [this]() { clear_marks(); }});
+    }
     items.push_back({view::ICON_REFRESH, "Refresh", "", [this]() { reload_current(); }});
     const std::string title =
         picking_ ? "Upload from " + display_path(local_dir()) : location();
@@ -669,14 +767,13 @@ void BrowserScreen::run_transfer(const std::string& title,
 }
 
 void BrowserScreen::start_download() {
-    const auto* entry = selected_entry();
-    if (!entry) {
+    const std::vector<remote::Entry> selection = chosen_entries();
+    if (selection.empty()) {
         return;
     }
     auto plan = std::make_shared<remote::DownloadPlan>();
     const std::string remote_dir = remote::join_path(path_);
-    const std::vector<remote::Entry> selection{*entry};
-    const std::string name = entry->name;
+    const std::string name = describe(selection);
     const std::string dest = download_dir_;
 
     prepare(
@@ -704,6 +801,7 @@ void BrowserScreen::start_download() {
                     },
                     [this, dest](const remote::TransferResult& result) {
                         if (result.ok) {
+                            clear_marks();  // done with this selection
                             std::string message = "Saved to " + display_path(dest);
                             if (result.skipped > 0) {
                                 message += " (" + std::to_string(result.skipped) + " skipped)";
@@ -726,16 +824,15 @@ void BrowserScreen::start_download() {
 }
 
 void BrowserScreen::start_upload() {
-    const auto* entry = selected_entry();
-    if (!entry || !picking_) {
+    const std::vector<remote::Entry> selection = chosen_entries();
+    if (selection.empty() || !picking_) {
         return;
     }
     auto plan = std::make_shared<remote::UploadPlan>();
     auto server_free = std::make_shared<uint64_t>(0);
     const std::string local = local_dir();
     const std::string remote_dir = remote::join_path(path_);
-    const std::vector<remote::Entry> selection{*entry};
-    const std::string name = entry->name;
+    const std::string name = describe(selection);
     const std::string destination = location();
 
     prepare(
@@ -841,6 +938,10 @@ void BrowserScreen::rename_selected() {
 }
 
 void BrowserScreen::delete_selected() {
+    if (!marked_.empty()) {
+        delete_marked();
+        return;
+    }
     const auto* entry = selected_entry();
     if (!entry) {
         return;
@@ -880,6 +981,61 @@ void BrowserScreen::delete_selected() {
                     },
                     "Deleting...", "Couldn't delete");
             });
+}
+
+// Deletes the marked items after one question; stops at the first failure.
+void BrowserScreen::delete_marked() {
+    const std::vector<remote::Entry> items = chosen_entries();
+    if (items.empty()) {
+        return;
+    }
+    const std::string dir = remote::join_path(path_);
+    const bool any_folder =
+        std::any_of(items.begin(), items.end(), [](const remote::Entry& entry) { return entry.is_dir; });
+
+    // Afterwards, the cursor goes to the nearest item that wasn't marked.
+    std::string neighbour;
+    const std::size_t index = list_->selected();
+    for (std::size_t i = index; i < entries_.size() && neighbour.empty(); ++i) {
+        if (!marked_.count(entries_[i].name)) neighbour = entries_[i].name;
+    }
+    for (std::size_t i = index; i-- > 0 && neighbour.empty();) {
+        if (!marked_.count(entries_[i].name)) neighbour = entries_[i].name;
+    }
+
+    const std::string count = std::to_string(items.size()) + " items";
+    confirm(any_folder ? "Delete " + count + "? Folders go with everything in them." : "Delete " + count +
+                                                                                       " from the server?",
+            describe_list(items), "Delete", true, [this, dir, items, count, neighbour]() {
+                prepare(
+                    count,
+                    [dir, items](remote::RemoteFs& fs, const std::atomic<bool>& cancel, std::string& error) {
+                        const auto result = remote::delete_items(fs, dir, items, &cancel);
+                        if (!result.ok && !result.cancelled) {
+                            error = result.error + " (" + result.failed_item + ")";
+                        }
+                        return result.ok;
+                    },
+                    [this, count, neighbour]() {
+                        marked_.clear();
+                        toast().show("Deleted " + count);
+                        load(neighbour);
+                    },
+                    "Deleting...", "Couldn't delete");
+            });
+}
+
+// "a.jpg, b.jpg and 3 more" for the delete question.
+std::string BrowserScreen::describe_list(const std::vector<remote::Entry>& entries) {
+    std::string text;
+    const std::size_t shown = std::min<std::size_t>(entries.size(), 2);
+    for (std::size_t i = 0; i < shown; ++i) {
+        text += (i > 0 ? ", " : "") + entries[i].name;
+    }
+    if (entries.size() > shown) {
+        text += " and " + std::to_string(entries.size() - shown) + " more";
+    }
+    return text;
 }
 
 void BrowserScreen::cancel_transfer() {
@@ -934,8 +1090,9 @@ view::widgets::HelpContent BrowserScreen::help() const {
                     {"F / X", "Move up / down"},
                     {"Enter / C", "Open folder (file: upload)"},
                     {"5", "Upload file or folder"},
-                    {"Esc / Z", "Up a folder (or back)"},
-                    {"Tab", "Sort, hidden files, details"},
+                    {"Space", "Mark several to upload"},
+                    {"Esc / Z", "Clear marks, up a folder"},
+                    {"Tab", "Sort, hidden, select all"},
                     {"R", "Refresh"},
                 }};
     }
@@ -943,10 +1100,10 @@ view::widgets::HelpContent BrowserScreen::help() const {
             {
                 {"Enter / C", "Open folder / download file"},
                 {"4 / 5", "Download / upload here"},
-                {"6", "New folder"},
-                {"7 / 8", "Rename / delete"},
-                {"Esc / Z", "Up a folder, then back"},
-                {"Tab", "Sort, hidden files, details"},
+                {"6 / 7 / 8", "New folder / rename / delete"},
+                {"Space", "Mark several (for 4 and 8)"},
+                {"Esc / Z", "Clear marks, up a folder"},
+                {"Tab", "Sort, hidden, select all"},
                 {"R", "Refresh"},
             }};
 }

@@ -535,6 +535,34 @@ void test_file_ops() {
     std::atomic<bool> cancel{true};
     result = remote::delete_tree(share, "Music", true, &cancel);
     CHECK(!result.ok && result.cancelled && share.files.count("Music/keep.mp3"));
+
+    // Several items (marked in the browser): files and a folder, one result.
+    share.files["Pics/a.jpg"] = "a";
+    share.files["Pics/b.jpg"] = "b";
+    share.files["Pics/c.jpg"] = "c";
+    share.files["Pics/Trip/d.jpg"] = "d";
+    share.files["Pics/Trip/e.jpg"] = "e";
+    std::atomic<uint32_t> counted{0};
+    result = remote::delete_items(share, "Pics",
+                                  {remote::Entry{"a.jpg", false, 1, 0}, remote::Entry{"Trip", true, 0, 0}}, nullptr,
+                                  &counted);
+    CHECK(result.ok && result.files_deleted == 3 && result.folders_deleted == 1 && counted == 4);
+    CHECK(!share.files.count("Pics/a.jpg") && !share.is_dir("Pics/Trip") && share.files.count("Pics/b.jpg"));
+
+    // It stops at the first failure: what came before is gone, what follows stays.
+    result = remote::delete_items(share, "Pics",
+                                  {remote::Entry{"b.jpg", false, 1, 0}, remote::Entry{"missing.jpg", false, 1, 0},
+                                   remote::Entry{"c.jpg", false, 1, 0}});
+    CHECK(!result.ok && !result.cancelled && result.failed_item == "Pics/missing.jpg");
+    CHECK(!share.files.count("Pics/b.jpg") && share.files.count("Pics/c.jpg"));
+
+    // Items at the top of the share, and a cancel before starting.
+    share.files["top.txt"] = "t";
+    std::atomic<bool> stop{true};
+    result = remote::delete_items(share, "", {remote::Entry{"top.txt", false, 1, 0}}, &stop);
+    CHECK(!result.ok && result.cancelled && share.files.count("top.txt"));
+    result = remote::delete_items(share, "", {remote::Entry{"top.txt", false, 1, 0}});
+    CHECK(result.ok && !share.files.count("top.txt"));
 }
 
 void test_download_engine() {

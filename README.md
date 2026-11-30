@@ -28,6 +28,8 @@ through a phone.
 - **Upload** files and folders from the CardputerZero into the folder you're browsing. The picker
   opens in your home folder, or a folder you choose.
 - **Manage:** create folders, rename, and delete files and folders on the share.
+- **Several at once:** mark items with `Space` to download, upload or delete them together, with one
+  question and one progress bar (`Tab` has Select all).
 - **Safe transfers:** progress with speed and a cancel key. Files are written under a temporary name
   and only renamed once complete, so a cancelled or failed transfer never leaves a half-written file
   (if the app is closed mid-download, the leftover is cleared the next time it starts).
@@ -54,13 +56,14 @@ shares that require SMB 3 encryption, SFTP through [libssh](https://www.libssh.o
 | --- | --- | --- |
 | `F` `X` / arrows | Move | Move (hold to scroll) |
 | `Enter` | Connect | Open a folder / download a file |
-| `Esc` | Hold to exit | Up a folder, then back to the shares (SFTP, WebDAV: the servers) |
-| `4` | Connect | Download |
+| `Space` | | Mark or unmark an item and move down (to download, upload or delete several) |
+| `Esc` | Hold to exit | Clear the marks; up a folder, then back to the shares (SFTP, WebDAV: the servers) |
+| `4` | Connect | Download (the marked items, or the one under the cursor) |
 | `5` | Add a server | Upload into this folder |
 | `6` | Edit server | New folder |
 | `7` | | Rename |
-| `8` | Delete server | Delete |
-| `Tab` | Settings and About | Sort, hidden files, details, refresh |
+| `8` | Delete server | Delete (the marked items, or the one under the cursor) |
+| `Tab` | Settings and About | Sort, hidden files, details, select all, refresh |
 | `Fn`+`H` | Help for the current screen | Help for the current screen |
 
 In the server form, choose SMB, SFTP or WebDAV on the Type row (`Space`), type into the fields and use

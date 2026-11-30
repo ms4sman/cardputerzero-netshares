@@ -76,6 +76,19 @@ DeleteResult delete_tree(RemoteFs& remote, const std::string& path, bool is_dir,
     return result;
 }
 
+DeleteResult delete_items(RemoteFs& remote, const std::string& dir, const std::vector<Entry>& items,
+                          const std::atomic<bool>* cancel, std::atomic<uint32_t>* deleted) {
+    DeleteResult result;
+    for (const auto& item : items) {
+        const std::string path = dir.empty() ? item.name : dir + "/" + item.name;
+        if (!delete_recursive(remote, path, item.is_dir, 0, result, cancel, deleted)) {
+            return result;  // stops at the first failure (or cancel); the counts say how far it got
+        }
+    }
+    result.ok = true;
+    return result;
+}
+
 bool create_folder(RemoteFs& remote, const std::string& dir, const std::string& name, std::string& error) {
     if (const auto problem = validate_name(name, remote.protocol()); !problem.empty()) {
         error = problem;
