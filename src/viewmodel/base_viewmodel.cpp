@@ -288,10 +288,100 @@ std::string BaseViewModel::forget_host_key(const model::ServerConfig& server) {
 }
 
 const std::string& BaseViewModel::active_share() const { return model_.active_share(); }
-model::SortOrder BaseViewModel::sort_order() const { return model_.sort_order(); }
-void BaseViewModel::set_sort_order(model::SortOrder order) { model_.set_sort_order(order); }
-bool BaseViewModel::show_hidden() const { return model_.show_hidden(); }
-void BaseViewModel::set_show_hidden(bool show) { model_.set_show_hidden(show); }
+model::SortOrder BaseViewModel::sort_order() const { return model_.settings().sort_order; }
+bool BaseViewModel::show_hidden() const { return model_.settings().show_hidden; }
+
+// The browser's view choices are remembered. A failed save keeps the choice
+// for this session (it's not worth an error message).
+void BaseViewModel::set_sort_order(model::SortOrder order) {
+    model::Settings settings = model_.settings();
+    settings.sort_order = order;
+    remember_quietly(std::move(settings));
+}
+
+void BaseViewModel::set_show_hidden(bool show) {
+    model::Settings settings = model_.settings();
+    settings.show_hidden = show;
+    remember_quietly(std::move(settings));
+}
+
+void BaseViewModel::remember_quietly(model::Settings settings) {
+    model_.set_settings(settings);
+    std::string ignored;
+    if (!settings_path_.empty()) {
+        model::save_settings(settings_path_, settings, ignored);
+    }
+}
+
+std::string BaseViewModel::upload_dir() const {
+    return model::upload_dir(model_.settings());
+}
+
+std::string BaseViewModel::set_upload_dir(const std::string& input) {
+    model::Settings settings = model_.settings();
+    if (input.find_first_not_of(" \t") == std::string::npos) {
+        settings.upload_dir.clear();  // cleared: back to the home folder
+        return save_settings(std::move(settings));
+    }
+    std::string resolved;
+    if (auto error = model::resolve_upload_dir(input, model::home_dir(), resolved); !error.empty()) {
+        return error;
+    }
+    settings.upload_dir = resolved == model::home_dir() ? std::string() : resolved;
+    return save_settings(std::move(settings));
+}
+
+model::ExistingFiles BaseViewModel::existing_files() const {
+    return model_.settings().existing_files;
+}
+
+std::string BaseViewModel::set_existing_files(model::ExistingFiles choice) {
+    model::Settings settings = model_.settings();
+    settings.existing_files = choice;
+    return save_settings(std::move(settings));
+}
+
+std::size_t BaseViewModel::saved_password_count() const {
+    std::size_t count = 0;
+    for (const auto& server : model_.servers()) {
+        if (!server.password.empty()) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+std::string BaseViewModel::forget_saved_passwords() {
+    for (std::size_t i = 0; i < model_.servers().size(); ++i) {
+        model::ServerConfig server = model_.servers()[i];
+        if (server.password.empty()) {
+            continue;
+        }
+        // Asked for on the next connect instead (for a key: only if it has a
+        // passphrase).
+        server.password.clear();
+        server.remember_password = false;
+        model_.update_server(i, std::move(server));
+    }
+    servers_changed();
+    return take_storage_error();
+}
+
+std::size_t BaseViewModel::saved_host_key_count() const {
+    return model::count_known_hosts(model::known_hosts_path());
+}
+
+std::string BaseViewModel::forget_all_host_keys() {
+    std::string error;
+    if (!model::forget_all_known_hosts(model::known_hosts_path(), error)) {
+        return "Couldn't forget the keys: " + error;
+    }
+    return {};
+}
+
+void BaseViewModel::show_about() {
+    set_page(model::AppPage::About);
+}
 
 void BaseViewModel::set_page(model::AppPage page) {
     model_.set_current_page(page);

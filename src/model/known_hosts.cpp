@@ -107,4 +107,26 @@ bool forget_known_host(const std::string& path, const std::string& host, uint16_
     return write_private_file(path, kept, error);
 }
 
+std::size_t count_known_hosts(const std::string& path) {
+    std::ifstream in(path);
+    std::size_t count = 0;
+    for (std::string line; std::getline(in, line);) {
+        const auto start = line.find_first_not_of(" \t\r");
+        if (start != std::string::npos && line[start] != '#') {
+            ++count;
+        }
+    }
+    return count;
+}
+
+bool forget_all_known_hosts(const std::string& path, std::string& error) {
+    std::error_code ec;
+    std::filesystem::remove(path, ec);  // a missing file is fine
+    if (ec) {
+        error = ec.message();
+        return false;
+    }
+    return true;
+}
+
 } // namespace model

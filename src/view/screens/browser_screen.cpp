@@ -66,10 +66,6 @@ remote::SortKey sort_key(model::SortOrder order) {
     }
 }
 
-std::string home_directory() {
-    return model::home_dir();
-}
-
 // "~/Downloads/NetShares" for messages.
 std::string display_path(const std::string& path) {
     return model::display_path(path, model::home_dir());
@@ -105,7 +101,6 @@ void BrowserScreen::build_content(lv_obj_t* content) {
     transfer_panel_ = std::make_unique<view::widgets::TransferPanel>(lv_obj_get_screen(content), view_model(), assets());
     transfer_panel_->build();
     download_dir_ = view_model().download_dir();
-    home_dir_ = home_directory();
     load();
 }
 
@@ -118,10 +113,7 @@ void BrowserScreen::update_title() {
         return;
     }
     // "~/Downloads → media/Music": where from, and where to.
-    std::string local = "~";
-    for (const auto& part : local_path_) {
-        local += "/" + part;
-    }
+    const std::string local = display_path(local_dir());
     view_model().set_title((local + " \xE2\x86\x92 " + remote_location).c_str());
 }
 
@@ -220,7 +212,7 @@ void BrowserScreen::handle_host_key(const remote::HostKeyProblem& problem, const
 }
 
 std::string BrowserScreen::local_dir() const {
-    std::filesystem::path dir(home_dir_);
+    std::filesystem::path dir(picker_root_);
     for (const auto& part : local_path_) {
         dir /= part;
     }
@@ -461,6 +453,7 @@ void BrowserScreen::go_up() {
 void BrowserScreen::enter_picker() {
     remote_selection_ = selected_name();
     picking_ = true;
+    picker_root_ = view_model().upload_dir();  // the setting, or the home folder
     local_path_.clear();
     load_local();
 }
@@ -501,7 +494,7 @@ void BrowserScreen::show_actions() {
                      }});
     items.push_back({view::ICON_REFRESH, "Refresh", "", [this]() { reload_current(); }});
     const std::string title =
-        picking_ ? "Upload from ~" : location();
+        picking_ ? "Upload from " + display_path(local_dir()) : location();
     show_menu(title, std::move(items));
 }
 
@@ -560,10 +553,32 @@ void BrowserScreen::prepare(const std::string& name,
     });
 }
 
-// One question for all files that already exist at the destination.
+// Files already exist at the destination: one question for all of them,
+// or, if Settings chose what to do, a confirmation that says so.
 void BrowserScreen::ask_conflicts(std::size_t conflicts,
                                   std::size_t files,
+                                  const std::string& question,
+                                  const std::string& name,
+                                  const std::string& verb,
                                   std::function<void(remote::ConflictPolicy)> go) {
+    const auto choice = view_model().existing_files();
+    if (choice != model::ExistingFiles::Ask) {
+        if (choice == model::ExistingFiles::Skip && conflicts >= files) {
+            inform("Nothing to do: it's all already there (Settings: Skip)", name);
+            return;
+        }
+        const auto policy = choice == model::ExistingFiles::KeepBoth ? remote::ConflictPolicy::KeepBoth
+                            : choice == model::ExistingFiles::Skip   ? remote::ConflictPolicy::Skip
+                                                                     : remote::ConflictPolicy::Replace;
+        const char* what = choice == model::ExistingFiles::KeepBoth ? "keeping both"
+                           : choice == model::ExistingFiles::Skip   ? "skipping"
+                                                                    : "replacing";
+        const std::string there =
+            files == 1 ? "It's already there" : std::to_string(conflicts) + " already there";
+        confirm(question + " " + there + ": " + what + ".", name, verb,
+                choice == model::ExistingFiles::Replace, [go, policy]() { go(policy); });
+        return;
+    }
     const std::string title =
         conflicts == 1 ? std::string("Already there") : std::to_string(conflicts) + " files already exist";
     std::vector<view::widgets::MenuItem> items;
@@ -662,11 +677,11 @@ void BrowserScreen::start_download() {
                         }
                     });
             };
+            const std::string question = "Download " + summary(plan->files.size(), plan->total_bytes) + "?";
             if (plan->conflicts == 0) {
-                confirm("Download " + summary(plan->files.size(), plan->total_bytes) + "?", name, "Download", false,
-                        [go]() { go(remote::ConflictPolicy::Replace); });
+                confirm(question, name, "Download", false, [go]() { go(remote::ConflictPolicy::Replace); });
             } else {
-                ask_conflicts(plan->conflicts, plan->files.size(), go);
+                ask_conflicts(plan->conflicts, plan->files.size(), question, name, "Download", go);
             }
         });
 }
@@ -725,11 +740,12 @@ void BrowserScreen::start_upload() {
                         }
                     });
             };
+            const std::string question =
+                "Upload " + summary(plan->files.size(), plan->total_bytes) + " to " + destination + "?";
             if (plan->conflicts == 0) {
-                confirm("Upload " + summary(plan->files.size(), plan->total_bytes) + " to " + destination + "?",
-                        name, "Upload", false, [go]() { go(remote::ConflictPolicy::Replace); });
+                confirm(question, name, "Upload", false, [go]() { go(remote::ConflictPolicy::Replace); });
             } else {
-                ask_conflicts(plan->conflicts, plan->files.size(), go);
+                ask_conflicts(plan->conflicts, plan->files.size(), question, name, "Upload", go);
             }
         });
 }

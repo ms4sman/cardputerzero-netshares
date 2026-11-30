@@ -150,7 +150,7 @@ view::widgets::HelpContent ServersScreen::help() const {
                 {"5", "Add a server"},
                 {"6", "Edit server"},
                 {"8", "Delete server"},
-                {"Tab", "Settings"},
+                {"Tab", "Settings and About"},
                 {"Hold Esc", "Exit NetShares"},
             }};
 }

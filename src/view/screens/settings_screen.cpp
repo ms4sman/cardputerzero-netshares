@@ -28,6 +28,11 @@ std::string home_path(const std::string& path) {
     return model::display_path(path, model::home_dir());
 }
 
+// "1 server" / "3 servers".
+std::string count_text(std::size_t count, const char* one, const char* many) {
+    return std::to_string(count) + " " + (count == 1 ? one : many);
+}
+
 } // namespace
 
 SettingsScreen::SettingsScreen(ScreenContext context) : BaseScreen(context) {}
@@ -35,31 +40,60 @@ SettingsScreen::SettingsScreen(ScreenContext context) : BaseScreen(context) {}
 void SettingsScreen::build_content(lv_obj_t* content) {
     view_model().set_title("Settings");
 
-    add_row(
-        content, "Download folder",
-        [this]() { return home_path(view_model().download_dir()); },
-        [this]() { change_download_dir(); });
+    list_ = lv_obj_create(content);
+    lv_obj_remove_style_all(list_);
+    lv_obj_set_size(list_, view::kScreenWidth, view::kContentHeight);
+    lv_obj_set_flex_flow(list_, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_ver(list_, kRowGap, 0);
+    lv_obj_set_style_pad_hor(list_, kRowMargin, 0);
+    lv_obj_set_style_pad_row(list_, kRowGap, 0);
+    lv_obj_set_scroll_dir(list_, LV_DIR_VER);
+    lv_obj_set_scrollbar_mode(list_, LV_SCROLLBAR_MODE_OFF);
 
-    key_bar().set_hints({{"Enter", "Change"}, {"Esc", "Back"}});
+    add_row("Download folder", "Change", [this]() { return home_path(view_model().download_dir()); },
+            [this]() { change_download_dir(); });
+    add_row("Upload picker opens in", "Change", [this]() { return home_path(view_model().upload_dir()); },
+            [this]() { change_upload_dir(); });
+    add_row("When a file already exists", "Change",
+            [this]() {
+                const auto choice = view_model().existing_files();
+                return choice == model::ExistingFiles::Ask ? std::string("Ask each time")
+                                                           : std::string(model::existing_files_label(choice));
+            },
+            [this]() { choose_existing_files(); });
+    add_row("Forget saved passwords", "Forget",
+            [this]() {
+                const std::size_t count = view_model().saved_password_count();
+                return count == 0 ? std::string("None saved") : count_text(count, "server", "servers") + " with one";
+            },
+            [this]() { confirm_forget_passwords(); });
+    add_row("Forget server keys (SFTP)", "Forget",
+            [this]() {
+                const std::size_t count = view_model().saved_host_key_count();
+                return count == 0 ? std::string("None saved") : count_text(count, "key", "keys") + " saved";
+            },
+            [this]() { confirm_forget_host_keys(); });
+    add_row("About NetShares", "Open", []() { return std::string("Version, license, source code"); },
+            [this]() { view_model().show_about(); });
+
     refresh();
     select(0);
 }
 
-void SettingsScreen::add_row(lv_obj_t* content,
-                             std::string name,
+void SettingsScreen::add_row(std::string name,
+                             std::string hint,
                              std::function<std::string()> value,
                              std::function<void()> change) {
     const auto colors = view::palette(view_model().is_dark_mode());
-    const int32_t y = kRowGap + static_cast<int32_t>(rows_.size()) * (kRowHeight + kRowGap);
 
     Row row;
     row.name = std::move(name);
+    row.hint = std::move(hint);
     row.value = std::move(value);
     row.change = std::move(change);
 
-    row.box = lv_obj_create(content);
+    row.box = lv_obj_create(list_);
     lv_obj_remove_style_all(row.box);
-    lv_obj_set_pos(row.box, kRowMargin, y);
     lv_obj_set_size(row.box, kRowWidth, kRowHeight);
     lv_obj_set_style_radius(row.box, 5, 0);
     lv_obj_set_style_bg_color(row.box, colors.selection, 0);
@@ -103,6 +137,8 @@ void SettingsScreen::select(std::size_t index) {
         lv_obj_set_style_bg_opa(rows_[i].box, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
         lv_obj_set_style_text_color(rows_[i].name_label, on ? colors.text : colors.text_disabled, 0);
     }
+    lv_obj_scroll_to_view(rows_[selected_].box, LV_ANIM_ON);
+    key_bar().set_hints({{"Enter", rows_[selected_].hint}, {"Esc", "Back"}});
 }
 
 bool SettingsScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
@@ -148,14 +184,87 @@ void SettingsScreen::change_download_dir() {
              home_path(view_model().download_dir()));
 }
 
+void SettingsScreen::change_upload_dir() {
+    ask_text("Upload picker folder (empty = ~)", false,
+             [this](const std::string& text) {
+                 if (const auto error = view_model().set_upload_dir(text); !error.empty()) {
+                     inform(error, text);
+                     return;
+                 }
+                 refresh();
+                 toast().show("Uploads start in " + home_path(view_model().upload_dir()),
+                              view::widgets::ToastTone::Success, 3000);
+             },
+             home_path(view_model().upload_dir()));
+}
+
+void SettingsScreen::choose_existing_files() {
+    const auto current = view_model().existing_files();
+    const auto item = [this, current](const char* icon, const char* label, model::ExistingFiles choice) {
+        view::widgets::MenuItem menu_item;
+        menu_item.icon = icon;
+        menu_item.label = label;
+        menu_item.state = choice == current ? "current" : "";
+        menu_item.action = [this, choice]() {
+            if (const auto error = view_model().set_existing_files(choice); !error.empty()) {
+                toast().show(error, view::widgets::ToastTone::Error, 3200);
+            }
+            refresh();
+        };
+        return menu_item;
+    };
+    show_menu("When a file already exists",
+              {
+                  item(view::ICON_INFO, "Ask each time", model::ExistingFiles::Ask),
+                  item(view::ICON_COPY, "Keep both", model::ExistingFiles::KeepBoth),
+                  item(view::ICON_REFRESH, "Replace", model::ExistingFiles::Replace),
+                  item(view::ICON_SKIP, "Skip", model::ExistingFiles::Skip),
+              });
+}
+
+void SettingsScreen::confirm_forget_passwords() {
+    const std::size_t count = view_model().saved_password_count();
+    if (count == 0) {
+        toast().show("No saved passwords");
+        return;
+    }
+    confirm("Forget saved passwords? They'll be asked for on connect.", count_text(count, "server", "servers"),
+            "Forget", true, [this]() {
+                if (const auto error = view_model().forget_saved_passwords(); !error.empty()) {
+                    toast().show("Forgotten, but couldn't save: " + error, view::widgets::ToastTone::Warning, 4000);
+                } else {
+                    toast().show("Saved passwords forgotten", view::widgets::ToastTone::Success);
+                }
+                refresh();
+            });
+}
+
+void SettingsScreen::confirm_forget_host_keys() {
+    const std::size_t count = view_model().saved_host_key_count();
+    if (count == 0) {
+        toast().show("No saved server keys");
+        return;
+    }
+    confirm("Forget all saved server keys? Each server asks again.", count_text(count, "key", "keys"), "Forget",
+            true, [this]() {
+                if (const auto error = view_model().forget_all_host_keys(); !error.empty()) {
+                    toast().show(error, view::widgets::ToastTone::Error, 3200);
+                } else {
+                    toast().show("Server keys forgotten", view::widgets::ToastTone::Success);
+                }
+                refresh();
+            });
+}
+
 view::widgets::HelpContent SettingsScreen::help() const {
     return {"Settings",
             {
                 {"F / X", "Move up / down"},
-                {"Enter", "Change the setting"},
+                {"Enter", "Change it (or forget, open)"},
                 {"Esc", "Back to servers"},
                 {"~ in a path", "Your home folder"},
-                {"Empty folder", "Use ~/Downloads/NetShares"},
+                {"Empty folder", "Back to the default"},
+                {"Server keys", "~/.ssh/known_hosts is kept"},
             }};
 }
 

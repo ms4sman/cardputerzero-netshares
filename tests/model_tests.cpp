@@ -408,6 +408,66 @@ void test_settings_save_and_load() {
 
 } // namespace
 
+void test_more_settings() {
+    // Defaults, and every value round trips.
+    model::Settings defaults = model::parse_settings("");
+    CHECK(defaults.upload_dir.empty() && defaults.existing_files == model::ExistingFiles::Ask);
+    CHECK(defaults.sort_order == model::SortOrder::Name && !defaults.show_hidden);
+    model::Settings settings;
+    settings.upload_dir = "/home/pi/Pictures";
+    settings.existing_files = model::ExistingFiles::KeepBoth;
+    settings.sort_order = model::SortOrder::Date;
+    settings.show_hidden = true;
+    const auto parsed = model::parse_settings(model::serialize_settings(settings));
+    CHECK(parsed.upload_dir == "/home/pi/Pictures");
+    CHECK(parsed.existing_files == model::ExistingFiles::KeepBoth);
+    CHECK(parsed.sort_order == model::SortOrder::Date && parsed.show_hidden);
+    for (const auto choice : {model::ExistingFiles::Ask, model::ExistingFiles::KeepBoth,
+                              model::ExistingFiles::Replace, model::ExistingFiles::Skip}) {
+        settings.existing_files = choice;
+        CHECK(model::parse_settings(model::serialize_settings(settings)).existing_files == choice);
+    }
+    for (const auto order : {model::SortOrder::Name, model::SortOrder::Size, model::SortOrder::Date}) {
+        settings.sort_order = order;
+        CHECK(model::parse_settings(model::serialize_settings(settings)).sort_order == order);
+    }
+    // Unknown values and relative paths fall back to the defaults.
+    const auto junk = model::parse_settings("upload_dir=Pictures\nexisting_files=maybe\nsort=colour\nshow_hidden=1\n");
+    CHECK(junk.upload_dir.empty() && junk.existing_files == model::ExistingFiles::Ask);
+    CHECK(junk.sort_order == model::SortOrder::Name && !junk.show_hidden);
+    CHECK(std::string(model::existing_files_label(model::ExistingFiles::KeepBoth)) == "Keep both");
+
+    // The upload folder: must exist and be a folder; gone later = home.
+    const auto dir = std::filesystem::temp_directory_path() / "netshares-upload-dir-test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "Pictures");
+    std::ofstream(dir / "file.txt") << "x";
+    const std::string home = dir.string();
+    std::string resolved;
+    CHECK(model::resolve_upload_dir("~/Pictures/", home, resolved).empty() && resolved == home + "/Pictures");
+    CHECK(model::resolve_upload_dir("~", home, resolved).empty() && resolved == home);
+    CHECK(model::resolve_upload_dir("~/Missing", home, resolved) == "There's no folder there" && resolved.empty());
+    CHECK(model::resolve_upload_dir("~/file.txt", home, resolved) == "That's a file, not a folder");
+    CHECK(model::resolve_upload_dir("Pictures", home, resolved) == "Use a full path, like ~/Downloads");
+    CHECK(!model::resolve_upload_dir("", home, resolved).empty());
+    model::Settings with_upload;
+    with_upload.upload_dir = home + "/Pictures";
+    CHECK(model::upload_dir(with_upload) == home + "/Pictures");
+    with_upload.upload_dir = home + "/Missing";
+    CHECK(model::upload_dir(with_upload) == model::home_dir());
+    CHECK(model::upload_dir(model::Settings{}) == model::home_dir());
+
+    // Counting and forgetting every saved server key.
+    const std::string known = (dir / "known_hosts").string();
+    CHECK(model::count_known_hosts(known) == 0);
+    std::ofstream(known) << "# comment\ntower ssh-ed25519 AAAA1\n\n[pi]:2222 ssh-ed25519 AAAA2\n";
+    CHECK(model::count_known_hosts(known) == 2);
+    std::string error;
+    CHECK(model::forget_all_known_hosts(known, error) && !std::filesystem::exists(known));
+    CHECK(model::forget_all_known_hosts(known, error));  // nothing there: fine
+    std::filesystem::remove_all(dir);
+}
+
 int main() {
     test_split_host_port();
     test_validate();
@@ -421,6 +481,7 @@ int main() {
     test_display_path();
     test_resolve_download_dir();
     test_settings_save_and_load();
+    test_more_settings();
 
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

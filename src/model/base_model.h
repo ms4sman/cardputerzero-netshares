@@ -22,12 +22,7 @@ enum class AppPage {
     Shares     = 2,
     Browser    = 3,
     Settings   = 4,
-};
-
-enum class SortOrder {
-    Name = 0,
-    Size = 1,
-    Date = 2,
+    About      = 5,
 };
 
 class BaseModel {
@@ -61,15 +56,10 @@ public:
     const std::string& active_share() const { return active_share_; }
     void set_active_share(std::string share) { active_share_ = std::move(share); }
 
-    // Saved settings (download folder).
+    // Saved settings (folders, existing files, the browser's sort and
+    // hidden files).
     const Settings& settings() const { return settings_; }
     void set_settings(Settings settings) { settings_ = std::move(settings); }
-
-    // Browser view options (for this session only).
-    SortOrder sort_order() const { return sort_order_; }
-    void set_sort_order(SortOrder order) { sort_order_ = order; }
-    bool show_hidden() const { return show_hidden_; }
-    void set_show_hidden(bool show) { show_hidden_ = show; }
 
 private:
     void clamp_selection();
@@ -81,8 +71,6 @@ private:
     int editing_index_ = -1;
     ServerConfig active_server_;
     std::string active_share_;
-    SortOrder sort_order_ = SortOrder::Name;
-    bool show_hidden_ = false;
     Settings settings_;
 };
 

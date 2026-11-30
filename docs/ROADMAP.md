@@ -14,7 +14,7 @@ with the basic file operations anyone would expect. It doesn't need to be fancy.
 | libsmb2 delivery | `Depends: libsmb2-6` (Debian 13 main, version 6.2) | Installed automatically by apt; nothing bundled. LGPL-2.1, linked dynamically. Cross builds fetch the arm64 packages from Debian with pinned SHA-256. |
 | Protocol scope | SMB in 1.0; SFTP from 1.1 (libssh, see [SFTP.md](SFTP.md)); behind a `RemoteFs` interface | WebDAV, NFS and FTP/FTPS can be added as further backends. |
 | Name | NetShares / `netshares`, share code `NSHR` | Generic, so it doesn't lock the app to SMB. The package name and share code are **permanent after the first publish**. |
-| Downloads go to | `~/Downloads/NetShares/` | `~/Downloads` is what other store apps (ZeroSend) use. Changeable with Tab on the server list; saved in `~/.config/netshares/settings.conf`. |
+| Downloads go to | `~/Downloads/NetShares/` | `~/Downloads` is what other store apps (ZeroSend) use. Changeable in Settings (Tab on the server list); saved in `~/.config/netshares/settings.conf`. |
 | Servers | `~/.config/netshares/servers.conf` (store guideline), mode `0600` in a `0700` folder | Remembered passwords are plain text, protected by the file permissions; per-server "Remember password" can turn that off. |
 | Background running | None (`background_service: false`) | Transfers stop when the app closes; partial files are removed on cancel or error. |
 
@@ -70,7 +70,7 @@ DejaVu Sans Mono for sizes, at least 12 px (store guideline).
 | --- | --- |
 | Everywhere | `Esc` back / cancel (on the server list, hold to exit). `Fn`+`H` help for the current screen. |
 | Lists | `F`/`X` or Up/Down move (hold to scroll), `Z`/`C` or Left/Right, PgUp/PgDn page, `Enter` open |
-| Server list | `4` connect, `5` add, `6` edit, `8` delete, `Tab` settings (download folder) |
+| Server list | `4` connect, `5` add, `6` edit, `8` delete, `Tab` settings |
 | Share browser | `4` download, `5` upload here, `6` new folder, `7` rename, `8` delete. `Tab`: details, sort, show hidden, refresh |
 | Upload picker | `5` (or `Enter` on a file) upload, `Enter` open folder, `Esc` up / back to the share |
 | Forms | Letters type. A hint bar at the bottom: `Tab` next field, `Enter` save, `Esc` cancel. `Space` ticks a box |
@@ -86,10 +86,13 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
 3. **Shares:** the server's shares, without hidden and system ones (skipped if the server names a share,
    and for SFTP servers).
 4. **Browser:** folders first, type icons, sizes; the upload picker is a mode of this screen, over the
-   device's home folder.
-5. **Settings:** one row per setting, its value on a second line (Tab on the server list). For now just
-   the download folder; an empty folder means the default.
-6. **Overlays:** progress panel (bar, bytes, speed, file count, cancel), confirm and info dialogs, text
+   device's home folder or the folder chosen in Settings. The sort order and hidden files are remembered.
+5. **Settings:** one row per setting, its value on a second line (Tab on the server list); the rows
+   scroll. Download folder, upload picker folder (an empty folder means the default), when a file
+   already exists (ask, keep both, replace, skip), forget saved passwords, forget server keys, About.
+6. **About:** version (the full package version on test builds), license and author, the libraries
+   and assets used, and a QR code for the source repository.
+7. **Overlays:** progress panel (bar, bytes, speed, file count, cancel), confirm and info dialogs, text
    prompt, Tab action menu, help.
 
 ## Phases
@@ -118,8 +121,6 @@ Guest access is tested against a local Samba server but not yet against Unraid.
 
 - SFTP, with key files (done on `dev`, to be released as 1.1; see [SFTP.md](SFTP.md)); WebDAV, NFS (libnfs,
   user space), FTP/FTPS.
-- Settings page: more settings, such as the remembered sort order and hidden-file choice.
-- A small About page: version, license, source link, credits and third-party notices.
 - Remove stray `.netshares-part` / `.netshares-old` files left on a server when the app is killed mid-upload
   (the device side is cleaned at startup).
 - Server discovery (mDNS / WS-Discovery); last connection result in the server list.

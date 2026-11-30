@@ -140,6 +140,9 @@
 #define LV_USE_IMAGE                       1
 #define LV_USE_LIST                        1
 #define LV_USE_TEXTAREA                    1
+
+/* About screen: a QR code for the source repository. */
+#define LV_USE_QRCODE                      1
 #define LV_USE_KEYBOARD                    1
 
 /*====================

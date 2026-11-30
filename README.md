@@ -19,12 +19,18 @@ and the device, without pulling the SD card or going through a phone.
   changes, NetShares refuses to connect and warns you.
 - **Download** files and whole folders to `~/Downloads/NetShares` on the CardputerZero, or to another
   folder you choose (Tab on the server list).
-- **Upload** files and folders from the CardputerZero into the folder you're browsing.
+- **Upload** files and folders from the CardputerZero into the folder you're browsing. The picker
+  opens in your home folder, or a folder you choose.
 - **Manage:** create folders, rename, and delete files and folders on the share.
 - **Safe transfers:** progress with speed and a cancel key. Files are written under a temporary name
   and only renamed once complete, so a cancelled or failed transfer never leaves a half-written file
   (if the app is closed mid-download, the leftover is cleared the next time it starts).
-  Files that already exist get one question for all: keep both, replace or skip.
+  Files that already exist get one question for all: keep both, replace or skip (or set one answer
+  for every time in Settings).
+- **Settings** (Tab on the server list): the download and upload folders, what to do with files that
+  already exist, and forgetting all saved passwords or server keys. The browser remembers your sort
+  order and hidden-files choice. **About** (at the bottom of Settings) shows the version, the licenses
+  and a QR code for this repository.
 
 NetShares speaks SMB 2 and 3 itself (through [libsmb2](https://github.com/sahlberg/libsmb2)), including
 shares that require SMB 3 encryption, and SFTP through [libssh](https://www.libssh.org/). Nothing is
@@ -48,7 +54,7 @@ mounted and it never needs root.
 | `6` | Edit server | New folder |
 | `7` | | Rename |
 | `8` | Delete server | Delete |
-| `Tab` | Settings (download folder) | Sort, hidden files, details, refresh |
+| `Tab` | Settings and About | Sort, hidden files, details, refresh |
 | `Fn`+`H` | Help for the current screen | Help for the current screen |
 
 In the server form, choose SMB or SFTP on the Type row (`Space`), type into the fields and use `Tab` to

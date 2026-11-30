@@ -59,8 +59,11 @@ std::string download_dir(const Settings& settings) {
     return settings.download_dir.empty() ? default_download_dir() : settings.download_dir;
 }
 
-std::string resolve_download_dir(const std::string& input, const std::string& home, std::string& resolved) {
-    resolved.clear();
+namespace {
+
+// "~/Music/" -> "/home/pi/Music". Returns a message if it isn't a usable
+// absolute path.
+std::string normalize_folder(const std::string& input, const std::string& home, std::string& normal) {
     std::string text = trim(input);
     if (text.empty()) {
         return "Enter a folder, like ~/Downloads";
@@ -74,13 +77,62 @@ std::string resolve_download_dir(const std::string& input, const std::string& ho
     if (text.empty() || text[0] != '/') {
         return "Use a full path, like ~/Downloads";
     }
-
-    fs::path path = fs::path(text).lexically_normal();
-    std::string normal = path.string();
+    normal = fs::path(text).lexically_normal().string();
     while (normal.size() > 1 && normal.back() == '/') {
         normal.pop_back();
     }
-    path = normal;
+    return {};
+}
+
+} // namespace
+
+const char* existing_files_label(ExistingFiles choice) {
+    switch (choice) {
+        case ExistingFiles::KeepBoth: return "Keep both";
+        case ExistingFiles::Replace: return "Replace";
+        case ExistingFiles::Skip: return "Skip";
+        case ExistingFiles::Ask:
+        default: return "Ask";
+    }
+}
+
+std::string upload_dir(const Settings& settings) {
+    std::error_code ec;
+    if (!settings.upload_dir.empty() && fs::is_directory(settings.upload_dir, ec)) {
+        return settings.upload_dir;
+    }
+    return home_dir();
+}
+
+std::string resolve_upload_dir(const std::string& input, const std::string& home, std::string& resolved) {
+    resolved.clear();
+    std::string normal;
+    if (auto error = normalize_folder(input, home, normal); !error.empty()) {
+        return error;
+    }
+    std::error_code ec;
+    if (!fs::exists(normal, ec)) {
+        return "There's no folder there";
+    }
+    if (!fs::is_directory(normal, ec)) {
+        return "That's a file, not a folder";
+    }
+#ifndef _WIN32
+    if (::access(normal.c_str(), R_OK | X_OK) != 0) {
+        return "You can't open that folder";
+    }
+#endif
+    resolved = normal;
+    return {};
+}
+
+std::string resolve_download_dir(const std::string& input, const std::string& home, std::string& resolved) {
+    resolved.clear();
+    std::string normal;
+    if (auto error = normalize_folder(input, home, normal); !error.empty()) {
+        return error;
+    }
+    const fs::path path = normal;
 
     std::error_code ec;
     if (fs::exists(path, ec)) {
@@ -123,6 +175,14 @@ std::string serialize_settings(const Settings& settings) {
     if (!settings.download_dir.empty()) {
         out << "download_dir=" << settings.download_dir << '\n';
     }
+    if (!settings.upload_dir.empty()) {
+        out << "upload_dir=" << settings.upload_dir << '\n';
+    }
+    static const char* existing[] = {"ask", "keep_both", "replace", "skip"};
+    out << "existing_files=" << existing[static_cast<int>(settings.existing_files)] << '\n';
+    static const char* sort[] = {"name", "size", "date"};
+    out << "sort=" << sort[static_cast<int>(settings.sort_order)] << '\n';
+    out << "show_hidden=" << (settings.show_hidden ? "yes" : "no") << '\n';
     return out.str();
 }
 
@@ -142,9 +202,24 @@ Settings parse_settings(const std::string& text) {
         }
         const std::string key = trim(line.substr(0, equals));
         const std::string value = line.substr(equals + 1);
+        // Only absolute paths; anything else falls back to the default. An
+        // unknown value keeps the default too.
+        const bool absolute = !value.empty() && value[0] == '/';
         if (key == "download_dir") {
-            // Only absolute paths; anything else falls back to the default.
-            settings.download_dir = !value.empty() && value[0] == '/' ? value : std::string();
+            settings.download_dir = absolute ? value : std::string();
+        } else if (key == "upload_dir") {
+            settings.upload_dir = absolute ? value : std::string();
+        } else if (key == "existing_files") {
+            settings.existing_files = value == "keep_both" ? ExistingFiles::KeepBoth
+                                      : value == "replace" ? ExistingFiles::Replace
+                                      : value == "skip"    ? ExistingFiles::Skip
+                                                           : ExistingFiles::Ask;
+        } else if (key == "sort") {
+            settings.sort_order = value == "size" ? SortOrder::Size
+                                  : value == "date" ? SortOrder::Date
+                                                    : SortOrder::Name;
+        } else if (key == "show_hidden") {
+            settings.show_hidden = value == "yes";
         }
     }
     return settings;

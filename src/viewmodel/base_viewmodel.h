@@ -85,6 +85,7 @@ public:
     // Removes this server's saved key. Returns an empty string, or a message.
     std::string forget_host_key(const model::ServerConfig& server);
     const std::string& active_share() const;
+    // The browser's sort order and hidden files, remembered between runs.
     model::SortOrder sort_order() const;
     void set_sort_order(model::SortOrder order);
     bool show_hidden() const;
@@ -102,9 +103,27 @@ public:
     std::string set_download_dir(const std::string& input);
     // Back to ~/Downloads/NetShares. Returns an empty string, or a save error.
     std::string reset_download_dir();
+    // Where the upload picker opens (absolute); the home folder by default.
+    std::string upload_dir() const;
+    // Like set_download_dir(): empty means the home folder.
+    std::string set_upload_dir(const std::string& input);
+    // What transfers do with files that already exist.
+    model::ExistingFiles existing_files() const;
+    std::string set_existing_files(model::ExistingFiles choice);
+    // Servers with a saved password or passphrase, and forgetting them all
+    // (those servers then ask on connect). Returns an empty string, or a
+    // save error.
+    std::size_t saved_password_count() const;
+    std::string forget_saved_passwords();
+    // Server keys in NetShares' known_hosts, and forgetting them all (the
+    // user's ~/.ssh/known_hosts is untouched).
+    std::size_t saved_host_key_count() const;
+    std::string forget_all_host_keys();
+    void show_about();
 
 private:
     std::string save_settings(model::Settings settings);
+    void remember_quietly(model::Settings settings);
     void set_page(model::AppPage page);
     void servers_changed();
 

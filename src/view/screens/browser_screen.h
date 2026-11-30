@@ -75,7 +75,8 @@ private:
     void new_folder();
     void rename_selected();
     void delete_selected();
-    void ask_conflicts(std::size_t conflicts, std::size_t files, std::function<void(remote::ConflictPolicy)> go);
+    void ask_conflicts(std::size_t conflicts, std::size_t files, const std::string& question, const std::string& name,
+                       const std::string& verb, std::function<void(remote::ConflictPolicy)> go);
     void run_transfer(const std::string& title, TransferJob job,
                       std::function<void(const remote::TransferResult&)> on_done);
     void start_download();
@@ -95,7 +96,7 @@ private:
 
     bool picking_{false};
     std::vector<std::string> local_path_;     // local folders below the home folder
-    std::string home_dir_;
+    std::string picker_root_;  // where the upload picker opened (Settings), absolute
     std::string remote_selection_;            // restored when leaving the picker
 
     Busy busy_{Busy::None};

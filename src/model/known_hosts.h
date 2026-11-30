@@ -15,6 +15,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 
@@ -37,6 +38,12 @@ bool has_known_host(const std::string& path, const std::string& host, uint16_t p
 // Removes every line for this server. A missing file, or no such line, is
 // not an error. Returns false with `error` set if the file can't be written.
 bool forget_known_host(const std::string& path, const std::string& host, uint16_t port, std::string& error);
+
+// Saved keys (lines) in the file; 0 if there is none.
+std::size_t count_known_hosts(const std::string& path);
+
+// Forgets every saved key (removes the file). A missing file is not an error.
+bool forget_all_known_hosts(const std::string& path, std::string& error);
 
 // Exposed for tests: the file's text without this server's lines.
 std::string without_known_host(const std::string& text, const std::string& host, uint16_t port);

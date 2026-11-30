@@ -698,3 +698,12 @@ target_link_libraries(netshares-sftpcheck PRIVATE ${PROJECT_NAME}_remote)
 
 # Package deb
 include(cmake/cm0-package.cmake)
+
+# The About screen shows the version: "1.0.0", or the full package version
+# ("1.0.0-1+dev2026...") for a device test build.
+if(NETSHARES_DEV_BUILD)
+    set(NETSHARES_SHOWN_VERSION "${PROJECT_VERSION}-${APP_PACKAGE_REVISION}")
+else()
+    set(NETSHARES_SHOWN_VERSION "${PROJECT_VERSION}")
+endif()
+target_compile_definitions(${PROJECT_NAME}_view PRIVATE NETSHARES_VERSION="${NETSHARES_SHOWN_VERSION}")
