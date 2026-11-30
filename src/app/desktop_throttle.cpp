@@ -86,6 +86,11 @@ public:
         auto writer = inner_->open_write(p, e);
         return writer ? std::make_unique<ThrottledWriter>(std::move(writer), rate_) : nullptr;
     }
+    std::unique_ptr<remote::RemoteWriter> open_write_sized(const std::string& p, uint64_t size,
+                                                           std::string& e) override {
+        auto writer = inner_->open_write_sized(p, size, e);
+        return writer ? std::make_unique<ThrottledWriter>(std::move(writer), rate_) : nullptr;
+    }
     bool stat(const std::string& p, remote::Entry& en, bool& x, std::string& e) override {
         return inner_->stat(p, en, x, e);
     }

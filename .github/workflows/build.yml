@@ -1,8 +1,8 @@
 # Builds NetShares and runs its tests on every push and pull request.
 #
 #   desktop: builds the desktop version and runs all tests, including the
-#            live SMB and SFTP tests against Samba and OpenSSH servers
-#            started in the job.
+#            live SMB, SFTP and WebDAV tests against Samba, OpenSSH and Apache
+#            servers started in the job.
 #   device:  cross-builds the arm64 .deb for the CardputerZero and keeps it as
 #            a downloadable artifact of the run.
 #
@@ -30,7 +30,7 @@ jobs:
             build-essential cmake ninja-build git ca-certificates pkg-config procps \
             libpng-dev libjpeg-dev libfmt-dev libsdl2-dev libfreetype-dev zlib1g-dev libsmb2-dev libssh-dev \
             libcurl4-openssl-dev libexpat1-dev \
-            samba smbclient openssh-server
+            samba smbclient openssh-server apache2 apache2-utils openssl
 
       - uses: actions/checkout@v4
 
@@ -49,10 +49,15 @@ jobs:
           bash scripts/test-sftp-setup.sh | tee /tmp/sftp-setup.txt
           grep '^NETSHARES_TEST_SFTP_HOST_KEY=' /tmp/sftp-setup.txt >> "$GITHUB_ENV"
 
+      # Apache with mod_dav, over a copy of the Samba setup's files.
+      - name: Start a local WebDAV test server
+        run: bash scripts/test-webdav-setup.sh
+
       - name: Run tests
         env:
           NETSHARES_TEST_SMB_HOST: localhost
           NETSHARES_TEST_SFTP_HOST: 127.0.0.1
+          NETSHARES_TEST_WEBDAV_HOST: 127.0.0.1
         run: ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
 
   device:

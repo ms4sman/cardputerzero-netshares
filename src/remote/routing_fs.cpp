@@ -59,6 +59,10 @@ public:
     std::unique_ptr<RemoteWriter> open_write(const std::string& path, std::string& error) override {
         return active().open_write(path, error);
     }
+    std::unique_ptr<RemoteWriter> open_write_sized(const std::string& path, uint64_t size,
+                                                   std::string& error) override {
+        return active().open_write_sized(path, size, error);
+    }
     bool stat(const std::string& path, Entry& entry, bool& exists, std::string& error) override {
         return active().stat(path, entry, exists, error);
     }

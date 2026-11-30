@@ -101,9 +101,27 @@ NETSHARES_PASSWORD='...' ./build/linux-x86-64/Debug/netshares-sftpcheck --host-k
 Without `--host-key` it stops and prints the server's key. Compare it with the server's own
 (`ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub` on the server) before using it.
 
-### WebDAV (in progress)
+### WebDAV tests against a local Apache server
 
-WebDAV is being built on the `webdav` branch (see [WEBDAV.md](WEBDAV.md)). To check a real server from
+WebDAV is being built on the `webdav` branch (see [WEBDAV.md](WEBDAV.md)). After the Samba setup, start
+Apache with `mod_dav` on `127.0.0.1:8081` (HTTP) and `8443` (HTTPS, self-signed), serving a copy of the
+test files at `/dav` for the same test user:
+
+```shell
+sudo apt install apache2 apache2-utils openssl
+sudo scripts/test-webdav-setup.sh
+NETSHARES_TEST_WEBDAV_HOST=127.0.0.1 ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
+```
+
+The same operations can run against a real server (they make and delete their own `netshares-dav-test`
+folder; the password comes from `~/.config/netshares-test/webdav-password`):
+
+```shell
+NETSHARES_TEST_WEBDAV_URL=https://cloud.example.com/remote.php/dav/files/test/ NETSHARES_TEST_WEBDAV_USER=test \
+  ./build/linux-x86-64/Debug/netshares_remote_tests
+```
+
+To check a real server from
 the command line, give it the WebDAV URL (Nextcloud shows it under Files → Settings → WebDAV) and a
 user; the password comes from `NETSHARES_PASSWORD`, or from `~/.config/netshares-test/webdav-password`:
 

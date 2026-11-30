@@ -1,7 +1,8 @@
 # WebDAV support: design
 
-Status: phase 1 done on the `webdav` branch (2026-11-30), tested from the PC; the speed test on the device
-is still to do. Next: phase 2.
+Status: phases 1 and 2 done on the `webdav` branch (2026-11-30): the backend is complete and its live
+tests pass against Apache and the owner's Nextcloud. The speed test on the device is still to do. Next:
+phase 3 (certificates).
 
 ## Goal
 
@@ -43,16 +44,18 @@ dynamically and come from Debian (`Depends: libcurl4t64, libexpat1`); cross buil
 | `connect` | `PROPFIND` (Depth 0) on the start folder: checks the URL, the login and the certificate |
 | `list_dir` | `PROPFIND` (Depth 1): name, folder or file, size, modified time |
 | `stat` | `PROPFIND` (Depth 0); 404 = doesn't exist |
-| `open_read` | `GET`, streamed: the download engine reads in order, so one request feeds every `read()` |
-| `open_write` | `PUT`, streamed: each `write()` feeds the request body as it goes, `finish()` waits for the answer |
+| `open_read` | `GET`, streamed: the download engine reads in order, so one request feeds every `read()`; a read elsewhere restarts it with a `Range` |
+| `open_write` | `PUT`, streamed: each `write()` feeds the request body as it goes, `finish()` waits for the answer. The upload engine passes the size (`open_write_sized`), sent as `Content-Length`; without it the body is sent chunked |
 | `make_dir` | `MKCOL`; 405 on an existing folder is not an error |
-| `rename` | `MOVE` with `Overwrite: F` (fails if the target exists, as the interface promises) |
-| `remove_file` / `remove_dir` | `DELETE` (the engine already empties folders first; a server deleting recursively is fine) |
+| `rename` | `MOVE` with `Overwrite: F` (fails if the target exists, as the interface promises). A case-only rename goes through a temporary name: on a server that ignores case, overwriting the "target" could delete the file |
+| `remove_file` / `remove_dir` | `DELETE`. It removes a folder with its contents, so `remove_dir` lists the folder first and refuses a non-empty one, as the interface promises |
 | `free_space` | `quota-available-bytes` (RFC 4331) from `PROPFIND`, if the server reports it; else 0 ("unknown") |
 
 Names: WebDAV paths are URLs, so every name is percent-encoded on the way out and decoded from
-`<href>`s on the way in. Name rules for the UI: like SFTP (only `/` and NUL are forbidden), with
-Windows' rules kept as a warning-free subset for servers on Windows (IIS); to be checked in phase 2.
+`<href>`s on the way in. Name rules for the UI: like SFTP (only `/` and NUL are forbidden). Names
+with spaces, `#`, `&`, `%`, `+`, brackets and non-ASCII letters work on Nextcloud and Apache (live tests).
+A server with stricter rules (IIS, a Nextcloud with forbidden characters configured) refuses the request
+and its error is shown.
 
 Streaming without extra threads: libcurl's "multi" interface lets the worker thread drive a transfer
 step by step. `read()` runs curl until enough of the `GET` response has arrived; `write()` hands its

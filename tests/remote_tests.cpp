@@ -1442,6 +1442,184 @@ void test_dav_protocol() {
     CHECK(remote::describe_curl_error(99, "odd", "cloud") == "odd");
 }
 
+// WebDAV, against any server: everything it checks happens in its own
+// folder ("netshares-dav-test"), so it also runs against a real Nextcloud.
+void test_webdav_operations(const remote::ConnectParams& login, const char* label) {
+    namespace fsys = std::filesystem;
+    auto fs = remote::make_remote_fs();
+    std::string error;
+    remote::Entry entry;
+    bool exists = false;
+    const std::string dir = "netshares-dav-test";
+
+    auto wrong = login;
+    wrong.password = "not-the-password";
+    CHECK(!fs->connect(wrong, error));
+    CHECK(error == "Wrong username or password");
+    auto missing = login;
+    missing.share = login.share + "/no-such-folder";
+    CHECK(!fs->connect(missing, error));
+    CHECK(contains(error, "Folder not found"));
+
+    CHECK(fs->connect(login, error));
+    CHECK(fs->protocol() == remote::Protocol::WebDav && fs->connected_to(login));
+    if (fs->stat(dir, entry, exists, error) && exists) {
+        remote::delete_tree(*fs, dir, entry.is_dir);  // left over from a failed run
+    }
+    CHECK(fs->stat(dir, entry, exists, error) && !exists);
+    CHECK(fs->make_dir(dir, error));
+    CHECK(fs->make_dir(dir, error));  // an existing folder is fine
+    CHECK(fs->stat(dir, entry, exists, error) && exists && entry.is_dir);
+
+    // Upload a file and a folder with the engine, then again with Replace.
+    const fsys::path local = fsys::temp_directory_path() / "netshares-dav-upload";
+    fsys::remove_all(local);
+    std::string big(1500000, '\0');
+    for (std::size_t i = 0; i < big.size(); ++i) big[i] = static_cast<char>(i * 7 + 3);
+    write_file(local / "big.bin", big);
+    write_file(local / "Folder/inner/note.txt", "inner note");
+    write_file(local / "Folder/empty.txt", "");
+    std::vector<remote::Entry> picked;
+    CHECK(remote::list_local_dir(local.string(), picked, error));
+    remote::UploadPlan plan;
+    CHECK(remote::plan_upload(*fs, local.string(), picked, dir, plan, error));
+    CHECK(plan.files.size() == 3 && plan.conflicts == 0);
+    remote::TransferProgress progress;
+    auto result = remote::run_upload(*fs, plan, dir, remote::ConflictPolicy::Replace, progress);
+    CHECK(result.ok && result.transferred == 3);
+    if (!result.ok) {
+        std::fprintf(stderr, "  %s upload: %s (%s)\n", label, result.error.c_str(), result.failed_item.c_str());
+    }
+    write_file(local / "Folder/inner/note.txt", "replaced note");
+    CHECK(remote::plan_upload(*fs, local.string(), picked, dir, plan, error));
+    CHECK(plan.conflicts == 3);
+    remote::TransferProgress progress2;
+    result = remote::run_upload(*fs, plan, dir, remote::ConflictPolicy::Replace, progress2);
+    CHECK(result.ok && result.transferred == 3);
+    CHECK(fs->stat(dir + "/big.bin", entry, exists, error) && exists && entry.size == big.size() && !entry.is_dir);
+    CHECK(fs->stat(dir + "/big.bin.netshares-part", entry, exists, error) && !exists);
+    CHECK(fs->stat(dir + "/Folder/inner/note.txt.netshares-old", entry, exists, error) && !exists);
+    std::vector<remote::Entry> entries;
+    CHECK(fs->list_dir(dir, entries, error) && entries.size() == 2);
+
+    // Download it back with the engine and compare.
+    {
+        const fsys::path dest = fsys::temp_directory_path() / "netshares-dav-download";
+        fsys::remove_all(dest);
+        remote::DownloadPlan down;
+        CHECK(remote::plan_download(*fs, "", {remote::Entry{dir, true, 0, 0}}, dest.string(), down, error));
+        CHECK(down.files.size() == 3 && down.total_bytes == big.size() + 13);
+        remote::TransferProgress progress3;
+        const auto got = remote::run_download(*fs, down, dest.string(), remote::ConflictPolicy::Replace, progress3);
+        CHECK(got.ok && got.transferred == 3);
+        CHECK(read_file(dest / dir / "big.bin") == big);
+        CHECK(read_file(dest / dir / "Folder/inner/note.txt") == "replaced note");
+        CHECK(fsys::exists(dest / dir / "Folder/empty.txt") && read_file(dest / dir / "Folder/empty.txt").empty());
+        CHECK(!has_part_files(dest));
+        fsys::remove_all(dest);
+    }
+
+    // Reads out of order restart the download at that offset.
+    {
+        auto reader = fs->open_read(dir + "/big.bin", error);
+        CHECK(reader != nullptr);
+        uint8_t chunk[4096];
+        if (reader) {
+            CHECK(reader->read(chunk, sizeof(chunk), 1000000, error) == 4096);
+            CHECK(std::memcmp(chunk, big.data() + 1000000, 4096) == 0);
+            CHECK(reader->read(chunk, sizeof(chunk), 10, error) == 4096);
+            CHECK(std::memcmp(chunk, big.data() + 10, 4096) == 0);
+        }
+        auto absent = fs->open_read(dir + "/no-such-file", error);
+        CHECK(!absent || absent->read(chunk, sizeof(chunk), 0, error) < 0);
+        CHECK(contains(error, "Not found"));
+    }
+
+    // An upload without a known size (chunked), and one that gets the size wrong.
+    {
+        error.clear();
+        auto writer = fs->open_write(dir + "/chunked.txt", error);
+        CHECK(writer && writer->write(reinterpret_cast<const uint8_t*>("hello "), 6, 0, error) &&
+              writer->write(reinterpret_cast<const uint8_t*>("there"), 5, 6, error) && writer->finish(error));
+        if (!error.empty()) std::fprintf(stderr, "  %s chunked upload: %s\n", label, error.c_str());
+        writer.reset();
+        CHECK(fs->stat(dir + "/chunked.txt", entry, exists, error) && exists && entry.size == 11);
+        auto sized = fs->open_write_sized(dir + "/short.txt", 10, error);
+        CHECK(sized && sized->write(reinterpret_cast<const uint8_t*>("abc"), 3, 0, error) && !sized->finish(error));
+        CHECK(error == "The file changed while uploading");
+    }
+
+    // Folder and file names with characters that need encoding.
+    const std::string odd = "Ops #1 & 100% \xC3\xBC+(x)";
+    error.clear();
+    CHECK(remote::create_folder(*fs, dir, odd, error));
+    if (!error.empty()) std::fprintf(stderr, "  %s create_folder: %s\n", label, error.c_str());
+    CHECK(!remote::create_folder(*fs, dir, odd, error));
+    {
+        auto writer = fs->open_write_sized(dir + "/" + odd + "/a file.txt", 2, error);
+        CHECK(writer && writer->write(reinterpret_cast<const uint8_t*>("hi"), 2, 0, error) && writer->finish(error));
+    }
+    CHECK(fs->list_dir(dir + "/" + odd, entries, error) && entries.size() == 1 && entries[0].name == "a file.txt");
+    CHECK(!fs->remove_dir(dir + "/" + odd, error));
+    CHECK(error == "Folder isn't empty");
+
+    // Rename: plain, case-only, onto an existing name (refused).
+    CHECK(remote::rename_item(*fs, dir, odd, "renamed", error));
+    CHECK(remote::rename_item(*fs, dir + "/renamed", "a file.txt", "A File.txt", error));
+    CHECK(fs->stat(dir + "/renamed/A File.txt", entry, exists, error) && exists && entry.size == 2);
+    CHECK(fs->stat(dir + "/renamed/a file.txt.netshares-rename", entry, exists, error) && !exists);
+    CHECK(!fs->rename(dir + "/chunked.txt", dir + "/big.bin", error));
+    CHECK(contains(error, "already exists"));
+    CHECK(fs->stat(dir + "/big.bin", entry, exists, error) && exists && entry.size == big.size());  // untouched
+
+    // Delete everything.
+    CHECK(fs->remove_file(dir + "/chunked.txt", error));
+    const auto removed = remote::delete_tree(*fs, dir, true);
+    CHECK(removed.ok);
+    if (!removed.ok) {
+        std::fprintf(stderr, "  %s delete: %s (%s)\n", label, removed.error.c_str(), removed.failed_item.c_str());
+    }
+    CHECK(fs->stat(dir, entry, exists, error) && !exists);
+    fs->free_space("");  // any answer, but it mustn't fail or hang
+    fs->disconnect();
+    fsys::remove_all(local);
+}
+
+// Against the Apache server from scripts/test-webdav-setup.sh.
+void test_webdav_apache(const std::string& host) {
+    remote::ConnectParams login;
+    login.protocol = remote::Protocol::WebDav;
+    login.host = host;
+    login.port = 8081;
+    login.tls = false;
+    login.share = "/dav";
+    login.username = "nstest";
+    login.password = "nstest-pass";
+
+    // The test files are there, with the right names and sizes.
+    auto fs = remote::make_remote_fs();
+    std::string error;
+    CHECK(fs->connect(login, error));
+    std::vector<remote::Entry> entries;
+    CHECK(fs->list_dir("", entries, error));
+    const auto find = [&](const char* name) -> const remote::Entry* {
+        for (const auto& e : entries) {
+            if (e.name == name) return &e;
+        }
+        return nullptr;
+    };
+    CHECK(find("readme.txt") && !find("readme.txt")->is_dir && find("readme.txt")->size == 32);
+    CHECK(find("readme.txt") && find("readme.txt")->modified > 1700000000);
+    CHECK(find("Movies") && find("Movies")->is_dir);
+    CHECK(find(".hidden-config"));
+    CHECK(fs->list_dir("Documents", entries, error) && entries.size() == 150);
+    CHECK(fs->list_dir("Movies/Sci-Fi", entries, error));
+    CHECK(entries.size() == 1 && entries[0].name == "trailer.mkv" && entries[0].size == 2400000);
+    fs->disconnect();
+
+    test_webdav_operations(login, "apache");
+}
+
 int main() {
     test_describe_error();
     test_nt_status_from_text();
@@ -1479,6 +1657,42 @@ int main() {
         }
     } else {
         std::printf("SFTP integration tests skipped (set NETSHARES_TEST_SFTP_HOST)\n");
+    }
+
+    if (const char* host = std::getenv("NETSHARES_TEST_WEBDAV_HOST"); host && *host) {
+        test_webdav_apache(host);
+        std::printf("WebDAV integration tests ran against %s\n", host);
+    } else {
+        std::printf("WebDAV integration tests skipped (set NETSHARES_TEST_WEBDAV_HOST)\n");
+    }
+
+    // A real server, e.g. a Nextcloud (the test makes and removes its own folder):
+    //   NETSHARES_TEST_WEBDAV_URL=https://cloud/remote.php/dav/files/test/ NETSHARES_TEST_WEBDAV_USER=test
+    // with the password in ~/.config/netshares-test/webdav-password.
+    if (const char* url = std::getenv("NETSHARES_TEST_WEBDAV_URL"); url && *url) {
+        remote::ConnectParams login;
+        login.protocol = remote::Protocol::WebDav;
+        std::string host_port;
+        if (!remote::split_dav_url(url, login.tls, host_port, login.share)) {
+            std::fprintf(stderr, "NETSHARES_TEST_WEBDAV_URL isn't an http(s) URL\n");
+            ++failures;
+        } else {
+            login.port = login.tls ? 443 : 80;
+            if (const auto colon = host_port.rfind(':'); colon != std::string::npos) {
+                login.port = static_cast<uint16_t>(std::atoi(host_port.c_str() + colon + 1));
+                host_port.resize(colon);
+            }
+            login.host = host_port;
+            const char* user = std::getenv("NETSHARES_TEST_WEBDAV_USER");
+            login.username = user ? user : "";
+            const char* home = std::getenv("HOME");
+            login.password = read_file(std::string(home ? home : ".") + "/.config/netshares-test/webdav-password");
+            while (!login.password.empty() && (login.password.back() == '\n' || login.password.back() == '\r')) {
+                login.password.pop_back();
+            }
+            test_webdav_operations(login, "url");
+            std::printf("WebDAV integration tests ran against %s\n", url);
+        }
     }
 
     if (failures) {

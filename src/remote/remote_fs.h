@@ -134,6 +134,15 @@ public:
     // Creates or truncates a file for writing.
     virtual std::unique_ptr<RemoteWriter> open_write(const std::string& path, std::string& error) = 0;
 
+    // Like open_write(), when the file's size is known up front. WebDAV
+    // sends it as Content-Length (some servers refuse uploads without one);
+    // the other backends don't need it. Writing a different amount fails.
+    virtual std::unique_ptr<RemoteWriter> open_write_sized(const std::string& path, uint64_t size,
+                                                           std::string& error) {
+        (void)size;
+        return open_write(path, error);
+    }
+
     // Fills `entry` and sets `exists`; false only for real errors (a missing
     // path is exists = false, not an error).
     virtual bool stat(const std::string& path, Entry& entry, bool& exists, std::string& error) = 0;

@@ -67,6 +67,9 @@ KbdInteractiveAuthentication no
 PubkeyAuthentication yes
 AuthorizedKeysFile $KEYS/authorized_keys
 UsePAM no
+# The tests fail logins on purpose; OpenSSH 9.8+ would then refuse this
+# address for a while (PerSourcePenalties), failing a test run that follows.
+PerSourcePenaltyExemptList 127.0.0.1
 Subsystem sftp internal-sftp
 ForceCommand internal-sftp
 AllowTcpForwarding no

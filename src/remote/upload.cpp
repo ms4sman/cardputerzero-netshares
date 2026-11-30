@@ -111,7 +111,7 @@ bool upload_to_part(RemoteFs& remote, const UploadItem& item, const std::string&
         error = "Can't read " + name_of(item.local_path);
         return false;
     }
-    auto writer = remote.open_write(part, error);
+    auto writer = remote.open_write_sized(part, item.size, error);
     if (!writer) {
         return false;
     }
