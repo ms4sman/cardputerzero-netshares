@@ -115,8 +115,9 @@ public:
     // save error.
     std::size_t saved_password_count() const;
     std::string forget_saved_passwords();
-    // Server keys in NetShares' known_hosts, and forgetting them all (the
-    // user's ~/.ssh/known_hosts is untouched).
+    // SFTP server keys in NetShares' known_hosts and trusted WebDAV
+    // certificates, and forgetting them all (the user's ~/.ssh/known_hosts
+    // is untouched).
     std::size_t saved_host_key_count() const;
     std::string forget_all_host_keys();
     void show_about();

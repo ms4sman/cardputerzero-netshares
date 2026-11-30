@@ -20,11 +20,23 @@
  * "Overwrite: F", so a rename never replaces anything) and DELETE. DELETE
  * removes a folder with everything in it, so remove_dir() checks first that
  * the folder is empty, as the interface promises.
+ *
+ * Certificates: one from a known authority is accepted as libcurl checks it.
+ * Any other (self-signed, as on many NASes) stops the connection with
+ * host_key_problem() set to Unknown and the certificate's fingerprint, read
+ * in a handshake-only connection that sends nothing (no login). Once the user
+ * trusts it, the next connect() passes the fingerprint as
+ * ConnectParams::host_key: if the server still shows that certificate, its
+ * public key is saved (trusted_certs) and pinned. A pinned server must show
+ * the same key every time, or the connection is refused (Changed), before
+ * anything is sent. See docs/WEBDAV.md, "Security".
  */
 
+#include "dav_cert.h"
 #include "dav_protocol.h"
 #include "error_text.h"
 #include "remote_fs.h"
+#include "trusted_certs.h"
 
 #include <curl/curl.h>
 
@@ -77,6 +89,7 @@ struct Session {
     std::string root;  // decoded, normalized: "/remote.php/dav/files/me"
     CURLSH* share = nullptr;
     WebDavOptions options;
+    std::string pin;  // a trusted certificate's public key ("sha256//..."), or empty
     char error_text[CURL_ERROR_SIZE] = {};
 
     // The URL of a path relative to the root; folders get a trailing slash
@@ -109,6 +122,14 @@ struct Session {
             curl_easy_setopt(handle, CURLOPT_HTTPAUTH, static_cast<long>(CURLAUTH_BASIC));
             curl_easy_setopt(handle, CURLOPT_USERNAME, params.username.c_str());
             curl_easy_setopt(handle, CURLOPT_PASSWORD, params.password.c_str());
+        }
+        if (params.tls && !pin.empty()) {
+            // Not from a known authority, but the key the user trusted: check
+            // exactly that instead (libcurl refuses any other key before
+            // sending anything).
+            curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0L);
+            curl_easy_setopt(handle, CURLOPT_SSL_VERIFYHOST, 0L);
+            curl_easy_setopt(handle, CURLOPT_PINNEDPUBLICKEY, pin.c_str());
         }
         if (params.tls) {
             const std::string tls13 = options.tls13_ciphers.empty() ? kTls13Ciphers : options.tls13_ciphers;
@@ -469,11 +490,47 @@ public:
         curl_share_setopt(session_.share, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
         curl_share_setopt(session_.share, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
 
+        problem_ = HostKeyProblem{};
+        const uint16_t port = params.port != 0 ? params.port : default_port;
+        TrustedCert saved;
+        const bool pinned = params.tls && !options_.trusted_certs.empty() &&
+                            find_trusted_cert(options_.trusted_certs, params.host, port, saved);
+        session_.pin = pinned ? saved.pin : std::string();
+
         // One PROPFIND on the folder checks the address, the login and the
         // certificate together.
         std::vector<DavResource> resources;
         long status = 0;
-        if (!propfind(session_.url("", true), 0, resources, status, error)) {
+        bool ok = propfind(session_.url("", true), 0, resources, status, error);
+        if (!ok && params.tls && last_result_ == CURLE_SSL_PINNEDPUBKEYNOTMATCH) {
+            TrustedCert seen;
+            fetch_certificate(seen);
+            problem_ = {HostKeyProblem::Kind::Changed, seen.fingerprint, "certificate"};
+            error = "The server's certificate has changed";
+            disconnect_keeping_problem();
+            return false;
+        }
+        if (!ok && params.tls && !pinned && last_result_ == CURLE_PEER_FAILED_VERIFICATION) {
+            TrustedCert seen;
+            if (!fetch_certificate(seen)) {
+                disconnect();
+                return false;  // keeps libcurl's "certificate isn't trusted" message
+            }
+            if (params.host_key.empty() || params.host_key != seen.fingerprint) {
+                problem_ = {HostKeyProblem::Kind::Unknown, seen.fingerprint, "certificate"};
+                error = params.host + "'s certificate isn't from a known authority";
+                disconnect_keeping_problem();
+                return false;
+            }
+            // The user trusts exactly this certificate: pin its key and save it.
+            session_.pin = seen.pin;
+            ok = propfind(session_.url("", true), 0, resources, status, error);
+            if (ok && !options_.trusted_certs.empty()) {
+                std::string save_error;
+                add_trusted_cert(options_.trusted_certs, params.host, port, seen, save_error);
+            }
+        }
+        if (!ok) {
             if (status == 404) {
                 error = "Folder not found: " + session_.root;
             }
@@ -489,7 +546,14 @@ public:
         return true;
     }
 
+    HostKeyProblem host_key_problem() const override { return problem_; }
+
     void disconnect() override {
+        problem_ = HostKeyProblem{};
+        disconnect_keeping_problem();
+    }
+
+    void disconnect_keeping_problem() {
         if (main_) {
             curl_easy_cleanup(main_);
             main_ = nullptr;
@@ -500,6 +564,7 @@ public:
         }
         connected_ = false;
         session_.params = ConnectParams{};
+        session_.pin.clear();
     }
 
     bool connected() const override { return connected_; }
@@ -677,6 +742,37 @@ private:
         return false;
     }
 
+    // Reads the server's certificate in a connection that only does the TLS
+    // handshake: no request, no login. False if there is none to read.
+    bool fetch_certificate(TrustedCert& identity) {
+        CURL* handle = curl_easy_init();
+        if (!handle) {
+            return false;
+        }
+        const std::string url = session_.base + "/";
+        curl_easy_setopt(handle, CURLOPT_URL, url.c_str());
+        curl_easy_setopt(handle, CURLOPT_NOSIGNAL, 1L);
+        curl_easy_setopt(handle, CURLOPT_CONNECTTIMEOUT, kConnectTimeoutSeconds);
+        curl_easy_setopt(handle, CURLOPT_PROTOCOLS_STR, "https");
+        curl_easy_setopt(handle, CURLOPT_CONNECT_ONLY, 1L);
+        curl_easy_setopt(handle, CURLOPT_CERTINFO, 1L);
+        curl_easy_setopt(handle, CURLOPT_SSL_VERIFYPEER, 0L);
+        curl_easy_setopt(handle, CURLOPT_SSL_VERIFYHOST, 0L);
+        bool found = false;
+        if (curl_easy_perform(handle) == CURLE_OK) {
+            curl_certinfo* info = nullptr;
+            if (curl_easy_getinfo(handle, CURLINFO_CERTINFO, &info) == CURLE_OK && info && info->num_of_certs > 0) {
+                for (curl_slist* field = info->certinfo[0]; field; field = field->next) {
+                    if (std::strncmp(field->data, "Cert:", 5) == 0) {
+                        found = cert_identity(field->data + 5, identity);
+                    }
+                }
+            }
+        }
+        curl_easy_cleanup(handle);
+        return found;
+    }
+
     bool require_connection(std::string& error) const {
         if (!connected_) {
             error = "Not connected";
@@ -740,6 +836,7 @@ private:
         curl_easy_setopt(main_, CURLOPT_WRITEFUNCTION, append_to_string);
         curl_easy_setopt(main_, CURLOPT_WRITEDATA, &response);
         const CURLcode rc = curl_easy_perform(main_);
+        last_result_ = rc;
         curl_slist_free_all(headers);
         if (rc != CURLE_OK) {
             error = session_.curl_error(rc);
@@ -753,6 +850,8 @@ private:
     Session session_;
     CURL* main_ = nullptr;  // for PROPFIND and the other one-shot requests
     bool connected_ = false;
+    CURLcode last_result_ = CURLE_OK;  // of the last request on main_
+    HostKeyProblem problem_;           // why the last connect() stopped at the certificate
 };
 
 } // namespace

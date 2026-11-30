@@ -166,10 +166,16 @@ std::string key_type_name(const std::string& type) {
     return type;
 }
 
-// "SHA256:<43 characters>" on two lines for the dialog.
+// "SHA256:<43 characters>" (an SSH key) or 64 hex digits (a certificate,
+// as browsers show it) on two lines for the dialog.
 std::string fingerprint_lines(const std::string& fingerprint) {
-    const std::size_t split = 7 + (fingerprint.size() - 7) / 2;  // after "SHA256:" and half the rest
-    return fingerprint.size() > 32 ? fingerprint.substr(0, split) + "\n" + fingerprint.substr(split) : fingerprint;
+    if (fingerprint.size() <= 32) {
+        return fingerprint;
+    }
+    const bool ssh = fingerprint.rfind("SHA256:", 0) == 0;
+    const std::size_t split = ssh ? 7 + (fingerprint.size() - 7) / 2  // after "SHA256:" and half the rest
+                                  : fingerprint.size() / 2;
+    return fingerprint.substr(0, split) + "\n" + fingerprint.substr(split);
 }
 
 } // namespace
@@ -185,10 +191,16 @@ remote::Protocol BrowserScreen::protocol() {
     return view_model().active_server().is_sftp() ? remote::Protocol::Sftp : remote::Protocol::Smb;
 }
 
-// The SFTP server's key is unknown (ask whether to trust it) or has changed
-// (refuse, with a warning). See docs/SFTP.md, "Host keys".
+// The SFTP server's key, or the WebDAV server's certificate, is unknown (ask
+// whether to trust it) or has changed (refuse, with a warning). See
+// docs/SFTP.md, "Host keys", and docs/WEBDAV.md, "Security".
 void BrowserScreen::handle_host_key(const remote::HostKeyProblem& problem, const std::string& select_name) {
     const std::string host = view_model().active_server().display_name();
+    const bool certificate = problem.key_type == "certificate";
+    if (certificate) {
+        handle_certificate(problem, select_name);
+        return;
+    }
     const std::string type = key_type_name(problem.key_type);
     if (problem.kind == remote::HostKeyProblem::Kind::Unknown) {
         show_error("Not connected: the server's key isn't trusted yet");
@@ -206,6 +218,31 @@ void BrowserScreen::handle_host_key(const remote::HostKeyProblem& problem, const
                  [this]() {
                      view_model().back_to_shares();
                      toast().show("If the server was reinstalled, edit it (6) and forget its saved key",
+                                  view::widgets::ToastTone::Warning, 6000);
+                 },
+                 false);
+}
+
+// A WebDAV server's certificate isn't from a known authority (self-signed):
+// ask whether to trust it. Or it changed since the user trusted it: refuse.
+void BrowserScreen::handle_certificate(const remote::HostKeyProblem& problem, const std::string& select_name) {
+    const std::string host = view_model().active_server().display_name();
+    if (problem.kind == remote::HostKeyProblem::Kind::Unknown) {
+        show_error("Not connected: the certificate isn't trusted yet");
+        confirm_code(host + "'s certificate isn't from a known authority. Trust this one?",
+                     fingerprint_lines(problem.fingerprint), "Trust", false,
+                     [this, fingerprint = problem.fingerprint, select_name]() {
+                         view_model().accept_host_key(fingerprint);
+                         load(select_name);
+                     });
+        return;
+    }
+    show_error("Not connected: the certificate has changed");
+    confirm_code(host + "'s certificate has changed! This may not be your server.",
+                 fingerprint_lines(problem.fingerprint), "OK", true,
+                 [this]() {
+                     view_model().back_to_shares();
+                     toast().show("If the certificate was replaced, edit the server (6) and forget it",
                                   view::widgets::ToastTone::Warning, 6000);
                  },
                  false);

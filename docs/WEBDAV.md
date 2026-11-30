@@ -1,8 +1,8 @@
 # WebDAV support: design
 
-Status: phases 1 and 2 done on the `webdav` branch (2026-11-30): the backend is complete and its live
-tests pass against Apache and the owner's Nextcloud. The speed test on the device is still to do. Next:
-phase 3 (certificates).
+Status: phases 1 to 3 done on the `webdav` branch (2026-11-30): the backend is complete, with
+certificate trust for self-signed servers, and its live tests pass against Apache (HTTP and HTTPS) and
+the owner's Nextcloud. The speed test on the device is still to do. Next: phase 4 (the server form).
 
 ## Goal
 
@@ -88,14 +88,26 @@ The browser opens straight at the path, like SFTP; Esc at the top goes back to t
 - **Certificates are checked** against the system's CA list (`ca-certificates`), so Nextcloud with a
   Let's Encrypt certificate just works.
 - **Self-signed certificates** (common on NASes): instead of a blanket "ignore certificate errors"
-  switch, NetShares does what it does for SSH keys. The first connection shows the certificate's
-  SHA-256 fingerprint and asks to trust it; trusting saves the fingerprint (`~/.config/netshares/
-  trusted_certs`), and later connections accept exactly that certificate and no other (how: libcurl's
-  `CURLOPT_PINNEDPUBLICKEY` or our own check of the certificate, worked out in phase 3). A changed certificate is
-  refused with a warning, and the server's form gets a **Certificate** row to forget it, like the
-  **Server key** row.
-- **Logins:** Basic and Digest, chosen by libcurl from the server's answer. Basic is only sent over
-  HTTPS, or over HTTP when the user turned HTTPS off.
+  switch, NetShares does what it does for SSH keys:
+  1. When libcurl can't verify the certificate, the backend reads it in a second connection that only
+     does the TLS handshake (`CURLOPT_CONNECT_ONLY`), so nothing is sent: no request, no login.
+  2. The browser shows the certificate's SHA-256 fingerprint (64 hex digits, as browsers show it, on
+     two lines) and asks "…'s certificate isn't from a known authority. Trust this one?".
+  3. Trusting passes the fingerprint to the next connect() (`ConnectParams::host_key`, as for SSH). If
+     the server still shows that certificate, its public key is pinned (`CURLOPT_PINNEDPUBLICKEY`, with
+     libcurl's own checks of the authority and host name switched off for that server only) and saved
+     in `~/.config/netshares/trusted_certs` (mode `0600`). libcurl refuses any other key during the
+     handshake, before sending anything.
+  4. A different key later is refused with a warning ("…'s certificate has changed! This may not be
+     your server."); there is no "connect anyway". Settings' "Forget server keys and certificates"
+     forgets them all; the server form gets a **Certificate** row to forget one (phase 4).
+
+  The pin is the public key, not the whole certificate, so a certificate renewed with the same key is
+  still accepted; one with a new key is asked about again. The fingerprint and pin are computed with
+  OpenSSL's libcrypto, which libcurl already uses (`Depends: libssl3t64`).
+- **Logins:** Basic authentication (what Nextcloud, Apache and NAS servers accept). It's sent only
+  once the certificate is trusted, or over plain HTTP when the user turned HTTPS off. Digest can be
+  added if a server needs it.
 - Passwords: as for SMB and SFTP (remembered in `servers.conf` with mode `0600`, or asked for on
   connect; never logged or shown).
 

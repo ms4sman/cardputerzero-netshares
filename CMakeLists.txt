@@ -482,6 +482,7 @@ target_link_libraries(${PROJECT_NAME}_remote
         netshares_ssh
         netshares_curl
         netshares_expat
+        netshares_crypto
 )
 
 # ====================================================
@@ -565,6 +566,7 @@ target_link_libraries(${PROJECT_NAME}_viewmodel
         lvgl
         ${PROJECT_NAME}_reactive
         ${PROJECT_NAME}_model
+        ${PROJECT_NAME}_remote
         ${PROJECT_NAME}_platform
 )
 

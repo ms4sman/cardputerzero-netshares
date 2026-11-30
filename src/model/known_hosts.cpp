@@ -60,6 +60,10 @@ std::string known_hosts_path() {
     return (std::filesystem::path(config_dir()) / "known_hosts").string();
 }
 
+std::string trusted_certs_path() {
+    return (std::filesystem::path(config_dir()) / "trusted_certs").string();
+}
+
 std::string user_known_hosts_path() {
     const char* home = std::getenv("HOME");
     return (std::filesystem::path(home && *home ? home : ".") / ".ssh" / "known_hosts").string();

@@ -348,13 +348,16 @@ int Application::run() {
     remote::SftpOptions sftp_options;
     sftp_options.known_hosts = model::known_hosts_path();
     sftp_options.user_known_hosts = model::user_known_hosts_path();
+    // WebDAV certificates not from a known authority, once the user trusts them.
+    remote::WebDavOptions webdav_options;
+    webdav_options.trusted_certs = model::trusted_certs_path();
 
     // All network I/O runs on this worker's thread; its results are applied
     // on the UI thread by the pump timer.
 #if USE_DESKTOP
-    remote::Worker worker(maybe_throttle(remote::make_remote_fs(sftp_options)));  // NETSHARES_TEST_THROTTLE_KBPS
+    remote::Worker worker(maybe_throttle(remote::make_remote_fs(sftp_options, webdav_options)));  // NETSHARES_TEST_THROTTLE_KBPS
 #else
-    remote::Worker worker(remote::make_remote_fs(sftp_options));
+    remote::Worker worker(remote::make_remote_fs(sftp_options, webdav_options));
 #endif
     lv_timer_t* worker_pump = lv_timer_create(
         [](lv_timer_t* timer) { static_cast<remote::Worker*>(lv_timer_get_user_data(timer))->pump(); },

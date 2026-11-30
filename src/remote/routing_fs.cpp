@@ -102,8 +102,8 @@ std::unique_ptr<RemoteFs> make_routing_fs(std::unique_ptr<RemoteFs> smb, std::un
     return std::make_unique<RoutingFs>(std::move(smb), std::move(sftp), std::move(webdav));
 }
 
-std::unique_ptr<RemoteFs> make_remote_fs(const SftpOptions& sftp_options) {
-    return make_routing_fs(make_smb_fs(), make_sftp_fs(sftp_options), make_webdav_fs());
+std::unique_ptr<RemoteFs> make_remote_fs(const SftpOptions& sftp_options, const WebDavOptions& webdav_options) {
+    return make_routing_fs(make_smb_fs(), make_sftp_fs(sftp_options), make_webdav_fs(webdav_options));
 }
 
 } // namespace remote

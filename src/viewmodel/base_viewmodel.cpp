@@ -8,6 +8,7 @@
 #include "known_hosts.h"
 #include "settings.h"
 #include "ssh_keys.h"
+#include "trusted_certs.h"
 
 #include <utility>
 
@@ -368,12 +369,14 @@ std::string BaseViewModel::forget_saved_passwords() {
 }
 
 std::size_t BaseViewModel::saved_host_key_count() const {
-    return model::count_known_hosts(model::known_hosts_path());
+    return model::count_known_hosts(model::known_hosts_path()) +
+           remote::count_trusted_certs(model::trusted_certs_path());
 }
 
 std::string BaseViewModel::forget_all_host_keys() {
     std::string error;
-    if (!model::forget_all_known_hosts(model::known_hosts_path(), error)) {
+    if (!model::forget_all_known_hosts(model::known_hosts_path(), error) ||
+        !remote::forget_all_trusted_certs(model::trusted_certs_path(), error)) {
         return "Couldn't forget the keys: " + error;
     }
     return {};

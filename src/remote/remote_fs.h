@@ -181,13 +181,16 @@ struct WebDavOptions {
     // order (ChaCha20 first: the CardputerZero has no AES instructions).
     std::string tls13_ciphers;  // e.g. "TLS_AES_128_GCM_SHA256"
     std::string tls12_ciphers;  // e.g. "ECDHE-RSA-AES128-GCM-SHA256"
+    // Certificates the user trusted (see trusted_certs.h): read, and added
+    // to when the user trusts another. Empty: not used.
+    std::string trusted_certs;
 };
 
 std::unique_ptr<RemoteFs> make_webdav_fs(const WebDavOptions& options = {});
 
 // What the app uses: one RemoteFs that connects with the backend named by
 // ConnectParams::protocol and sends every later call to it.
-std::unique_ptr<RemoteFs> make_remote_fs(const SftpOptions& sftp_options = {});
+std::unique_ptr<RemoteFs> make_remote_fs(const SftpOptions& sftp_options = {}, const WebDavOptions& webdav_options = {});
 std::unique_ptr<RemoteFs> make_routing_fs(std::unique_ptr<RemoteFs> smb, std::unique_ptr<RemoteFs> sftp,
                                           std::unique_ptr<RemoteFs> webdav = nullptr);
 

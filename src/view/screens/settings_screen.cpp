@@ -67,10 +67,10 @@ void SettingsScreen::build_content(lv_obj_t* content) {
                 return count == 0 ? std::string("None saved") : count_text(count, "server", "servers") + " with one";
             },
             [this]() { confirm_forget_passwords(); });
-    add_row("Forget server keys (SFTP)", "Forget",
+    add_row("Forget server keys and certificates", "Forget",
             [this]() {
                 const std::size_t count = view_model().saved_host_key_count();
-                return count == 0 ? std::string("None saved") : count_text(count, "key", "keys") + " saved";
+                return count == 0 ? std::string("None saved") : std::to_string(count) + " saved";
             },
             [this]() { confirm_forget_host_keys(); });
     add_row("About NetShares", "Open", []() { return std::string("Version, license, source code"); },
@@ -245,7 +245,8 @@ void SettingsScreen::confirm_forget_host_keys() {
         toast().show("No saved server keys");
         return;
     }
-    confirm("Forget all saved server keys? Each server asks again.", count_text(count, "key", "keys"), "Forget",
+    confirm("Forget all saved server keys and certificates? Each server asks again.",
+            std::to_string(count) + " saved", "Forget",
             true, [this]() {
                 if (const auto error = view_model().forget_all_host_keys(); !error.empty()) {
                     toast().show(error, view::widgets::ToastTone::Error, 3200);

@@ -1,13 +1,15 @@
 #
 # SPDX-License-Identifier: MIT
 #
-# libcurl (curl license, MIT-style) and expat (MIT), for WebDAV. Always
-# linked dynamically: the device gets them from Debian's libcurl4t64 and
-# libexpat1 packages, declared in the .deb's Depends.
+# libcurl (curl license, MIT-style), expat (MIT) and OpenSSL's libcrypto
+# (Apache-2.0, for certificate fingerprints), for WebDAV. Always linked
+# dynamically: the device gets them from Debian's libcurl4t64, libexpat1 and
+# libssl3t64 packages, declared in the .deb's Depends.
 #
-# Provides the interface targets `netshares_curl` and `netshares_expat`.
+# Provides the interface targets `netshares_curl`, `netshares_expat` and
+# `netshares_crypto`.
 #
-# Desktop: the system's libcurl4-openssl-dev and libexpat1-dev via pkg-config.
+# Desktop: the system's libcurl4-openssl-dev, libexpat1-dev and libssl-dev.
 # Device (cross) builds: the BSP sysroot (which has both); otherwise the
 # official Debian 13 arm64 packages, downloaded once into .cache/ and checked
 # against the SHA-256 published in Debian's trixie/main Packages index.
@@ -17,6 +19,7 @@ set(NETSHARES_EXPAT_DEBIAN_VERSION "2.9.0-1~deb13u1")
 
 add_library(netshares_curl INTERFACE)
 add_library(netshares_expat INTERFACE)
+add_library(netshares_crypto INTERFACE)
 
 if(USE_DESKTOP)
     find_package(PkgConfig REQUIRED)
@@ -24,7 +27,9 @@ if(USE_DESKTOP)
     pkg_check_modules(EXPAT REQUIRED IMPORTED_TARGET expat)
     target_link_libraries(netshares_curl INTERFACE PkgConfig::LIBCURL)
     target_link_libraries(netshares_expat INTERFACE PkgConfig::EXPAT)
-    message(STATUS "libcurl: system ${LIBCURL_VERSION}; expat: system ${EXPAT_VERSION}")
+    find_package(OpenSSL REQUIRED COMPONENTS Crypto)
+    target_link_libraries(netshares_crypto INTERFACE OpenSSL::Crypto)
+    message(STATUS "libcurl: system ${LIBCURL_VERSION}; expat: system ${EXPAT_VERSION}; OpenSSL ${OPENSSL_VERSION}")
     return()
 endif()
 
@@ -93,6 +98,15 @@ foreach(_check "${CURL_INCLUDE_DIR}/curl/curl.h" "${CURL_LIBRARY}" "${EXPAT_INCL
         message(FATAL_ERROR "webdav: missing ${_check}")
     endif()
 endforeach()
+
+# libcrypto: the BSP sysroot has it (libcurl needs it anyway).
+cm0_find_header(CRYPTO_INCLUDE_DIR openssl/x509.h ${CM0_INCLUDE_HINTS})
+cm0_find_library(CRYPTO_LIBRARY crypto)
+if(NOT CRYPTO_INCLUDE_DIR OR NOT CRYPTO_LIBRARY)
+    message(FATAL_ERROR "OpenSSL's libcrypto not found in the BSP sysroot: install libssl-dev:arm64 into it.")
+endif()
+target_include_directories(netshares_crypto INTERFACE "${CRYPTO_INCLUDE_DIR}")
+target_link_libraries(netshares_crypto INTERFACE "${CRYPTO_LIBRARY}")
 
 target_include_directories(netshares_curl INTERFACE "${CURL_INCLUDE_DIR}")
 target_link_libraries(netshares_curl INTERFACE "${CURL_LIBRARY}")

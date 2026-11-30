@@ -27,6 +27,10 @@ std::string known_hosts_path();
 // ~/.ssh/known_hosts (read only).
 std::string user_known_hosts_path();
 
+// <config_dir()>/trusted_certs: WebDAV certificates the user trusted (the
+// format and functions are in remote/trusted_certs.h).
+std::string trusted_certs_path();
+
 // The name a known_hosts line uses for a server: "tower", or
 // "[tower]:2222" for a port other than 22.
 std::string known_host_name(const std::string& host, uint16_t port);

@@ -12,6 +12,7 @@
  * NETSHARES_TEST_SFTP_PORT).
  */
 
+#include "dav_cert.h"
 #include "dav_protocol.h"
 #include "download.h"
 #include "file_ops.h"
@@ -19,7 +20,10 @@
 #include "error_text.h"
 #include "listing.h"
 #include "remote_fs.h"
+#include "trusted_certs.h"
 #include "worker.h"
+
+#include <sys/stat.h>
 
 #include <algorithm>
 #include <atomic>
@@ -1346,6 +1350,58 @@ void test_remove_partial_files() {
 #endif
 }
 
+void test_trusted_certs() {
+    // A throwaway self-signed certificate (no private key kept), with its
+    // fingerprint and pin as the openssl command line computes them.
+    const std::string pem =
+        "-----BEGIN CERTIFICATE-----\n"
+        "MIIBlDCCATmgAwIBAgIUY8cgZog34OIQ7x5NyvD+COsFxlUwCgYIKoZIzj0EAwIw\n"
+        "HjEcMBoGA1UEAwwTbmV0c2hhcmVzLXVuaXQtdGVzdDAgFw0yNjExMzAxNjU1MTZa\n"
+        "GA8yMTI2MTEwNjE2NTUxNlowHjEcMBoGA1UEAwwTbmV0c2hhcmVzLXVuaXQtdGVz\n"
+        "dDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABPwOjdiGzrFpZfM8f4WhxAW7KPpy\n"
+        "4hBFxz+Q/Gr5ApHrjjZNPhssatXxzVKc/vTPwC2jk1EfdMr5cbo1j16CFYGjUzBR\n"
+        "MB0GA1UdDgQWBBQrOmGCkCujuIWePAWpzXhzBxx+9zAfBgNVHSMEGDAWgBQrOmGC\n"
+        "kCujuIWePAWpzXhzBxx+9zAPBgNVHRMBAf8EBTADAQH/MAoGCCqGSM49BAMCA0kA\n"
+        "MEYCIQC3Bh4wo7nHcgMPi1k+MzoN9mQnix3nfANnpEzDYsX7MgIhAOthzqhh5Wpe\n"
+        "LMbMroAe6jRab7pMU3XATfdA6x3vIMSu\n"
+        "-----END CERTIFICATE-----\n";
+    remote::TrustedCert identity;
+    CHECK(remote::cert_identity(pem, identity));
+    CHECK(identity.fingerprint == "15B0AC395624F8DA24F4403E30DD7DAD71951FE2CD9F379E823B7017780085F7");
+    CHECK(identity.pin == "sha256//rSIn1IG6ACPExGDShUPqGQL2nkv2ZaPL3GXa9tgIn74=");
+    CHECK(!remote::cert_identity("not a certificate", identity));
+
+    // The file: add, find, replace, forget, count.
+    namespace fsys = std::filesystem;
+    const fsys::path dir = fsys::temp_directory_path() / "netshares-trusted-certs";
+    fsys::remove_all(dir);
+    const std::string path = (dir / "config" / "trusted_certs").string();
+    std::string error;
+    remote::TrustedCert found;
+    CHECK(remote::trusted_cert_name("NAS.local", 5006) == "nas.local:5006");
+    CHECK(remote::trusted_cert_name("fe80::1", 443) == "[fe80::1]:443");
+    CHECK(!remote::find_trusted_cert(path, "nas", 443, found));
+    CHECK(remote::count_trusted_certs(path) == 0);
+    CHECK(remote::add_trusted_cert(path, "NAS", 443, identity, error));
+    struct stat info {};
+    CHECK(::stat(path.c_str(), &info) == 0 && (info.st_mode & 0777) == 0600);
+    CHECK(remote::find_trusted_cert(path, "nas", 443, found) && found.pin == identity.pin &&
+          found.fingerprint == identity.fingerprint);
+    CHECK(!remote::find_trusted_cert(path, "nas", 5006, found));  // another port is another server
+    remote::TrustedCert other{"sha256//other=", "AB"};
+    CHECK(remote::add_trusted_cert(path, "pi", 8443, other, error));
+    CHECK(remote::add_trusted_cert(path, "nas", 443, other, error));  // replaces
+    CHECK(remote::count_trusted_certs(path) == 2);
+    CHECK(remote::find_trusted_cert(path, "nas", 443, found) && found.pin == "sha256//other=");
+    CHECK(!remote::add_trusted_cert(path, "x", 1, remote::TrustedCert{"sha256//a b", "c"}, error));
+    CHECK(remote::forget_trusted_cert(path, "NAS", 443, error));
+    CHECK(!remote::find_trusted_cert(path, "nas", 443, found) && remote::find_trusted_cert(path, "pi", 8443, found));
+    CHECK(remote::forget_trusted_cert(path, "nas", 443, error));  // already gone: fine
+    CHECK(remote::forget_all_trusted_certs(path, error) && !fsys::exists(path));
+    CHECK(remote::forget_all_trusted_certs(path, error));
+    fsys::remove_all(dir);
+}
+
 void test_dav_protocol() {
     using remote::DavResource;
     std::vector<DavResource> found;
@@ -1620,6 +1676,95 @@ void test_webdav_apache(const std::string& host) {
     test_webdav_operations(login, "apache");
 }
 
+// HTTPS with the Apache server's self-signed certificate: asked about,
+// trusted, pinned; a different saved key refuses. Like test_sftp's host keys.
+void test_webdav_certificates(const std::string& host) {
+    namespace fsys = std::filesystem;
+    std::string error;
+    remote::TrustedCert expected;
+    const std::string cert_file = "/srv/netshares-test/dav/tls/cert.pem";
+    const bool cert_here = fsys::exists(cert_file);
+    if (cert_here) {
+        CHECK(remote::cert_identity(read_file(cert_file), expected));
+    }
+
+    remote::ConnectParams login;
+    login.protocol = remote::Protocol::WebDav;
+    login.host = host;
+    login.port = 8443;
+    login.tls = true;
+    login.share = "/dav";
+    login.username = "nstest";
+    login.password = "nstest-pass";
+
+    // Without a trusted list: stops at the certificate, reporting it.
+    {
+        auto fs = remote::make_remote_fs();
+        CHECK(!fs->connect(login, error));
+        CHECK(contains(error, "isn't from a known authority"));
+        const auto problem = fs->host_key_problem();
+        CHECK(problem.kind == remote::HostKeyProblem::Kind::Unknown && problem.key_type == "certificate");
+        CHECK(problem.fingerprint.size() == 64);
+        if (cert_here) {
+            CHECK(problem.fingerprint == expected.fingerprint);
+        }
+        auto wrong = login;
+        wrong.host_key = std::string(64, 'A');
+        CHECK(!fs->connect(wrong, error));
+        CHECK(fs->host_key_problem().kind == remote::HostKeyProblem::Kind::Unknown);
+        // Approved for this session only: connects, nothing saved anywhere.
+        auto approved = login;
+        approved.host_key = problem.fingerprint;
+        CHECK(fs->connect(approved, error));
+        CHECK(fs->host_key_problem().kind == remote::HostKeyProblem::Kind::None);
+    }
+
+    // With the trusted list, as the app uses it.
+    const fsys::path dir = fsys::temp_directory_path() / "netshares-dav-certs";
+    fsys::remove_all(dir);
+    remote::WebDavOptions options;
+    options.trusted_certs = (dir / "trusted_certs").string();
+    auto fs = remote::make_remote_fs({}, options);
+    CHECK(!fs->connect(login, error));
+    const std::string fingerprint = fs->host_key_problem().fingerprint;
+    CHECK(!fsys::exists(options.trusted_certs));  // nothing saved without approval
+    auto approved = login;
+    approved.host_key = fingerprint;
+    CHECK(fs->connect(approved, error));
+    remote::TrustedCert saved;
+    CHECK(remote::find_trusted_cert(options.trusted_certs, host, 8443, saved) && saved.fingerprint == fingerprint);
+
+    // Pinned now: no approval needed, and transfers use the pin too.
+    CHECK(fs->connect(login, error));
+    std::vector<remote::Entry> entries;
+    CHECK(fs->list_dir("", entries, error) && !entries.empty());
+    {
+        auto reader = fs->open_read("readme.txt", error);
+        uint8_t buffer[64];
+        CHECK(reader && reader->read(buffer, sizeof(buffer), 0, error) == 32);
+    }
+    auto wrong_password = login;
+    wrong_password.password = "not-the-password";
+    CHECK(!fs->connect(wrong_password, error));
+    CHECK(error == "Wrong username or password");
+
+    // Changed: a different saved key refuses, even with an approval.
+    remote::TrustedCert other{"sha256//AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", std::string(64, 'B')};
+    CHECK(remote::add_trusted_cert(options.trusted_certs, host, 8443, other, error));
+    CHECK(!fs->connect(approved, error));
+    CHECK(error == "The server's certificate has changed");
+    const auto problem = fs->host_key_problem();
+    CHECK(problem.kind == remote::HostKeyProblem::Kind::Changed && problem.fingerprint == fingerprint);
+    CHECK(remote::find_trusted_cert(options.trusted_certs, host, 8443, saved) && saved.pin == other.pin);  // untouched
+
+    // Forgotten: asked about again.
+    CHECK(remote::forget_trusted_cert(options.trusted_certs, host, 8443, error));
+    CHECK(!fs->connect(login, error));
+    CHECK(fs->host_key_problem().kind == remote::HostKeyProblem::Kind::Unknown);
+    fs->disconnect();
+    fsys::remove_all(dir);
+}
+
 int main() {
     test_describe_error();
     test_nt_status_from_text();
@@ -1629,6 +1774,7 @@ int main() {
     test_remove_partial_files();
     test_sftp_error_text();
     test_sftp_name_rules();
+    test_trusted_certs();
     test_dav_protocol();
     test_routing_fs();
     test_upload_engine();
@@ -1661,6 +1807,7 @@ int main() {
 
     if (const char* host = std::getenv("NETSHARES_TEST_WEBDAV_HOST"); host && *host) {
         test_webdav_apache(host);
+        test_webdav_certificates(host);
         std::printf("WebDAV integration tests ran against %s\n", host);
     } else {
         std::printf("WebDAV integration tests skipped (set NETSHARES_TEST_WEBDAV_HOST)\n");
