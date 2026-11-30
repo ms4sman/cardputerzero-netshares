@@ -18,6 +18,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <utility>
 
@@ -144,13 +145,21 @@ void BrowserScreen::load(const std::string& select_name) {
                 error = retry_error;
             }
         }
+        // Leftovers of uploads interrupted earlier (the app was killed): tidy
+        // them up before showing the folder.
+        remote::LeftoverCleanup cleanup;
+        if (ok) {
+            cleanup = remote::clean_up_leftovers(fs, path, entries, static_cast<int64_t>(std::time(nullptr)));
+        }
         const remote::HostKeyProblem problem = ok ? remote::HostKeyProblem{} : fs.host_key_problem();
-        return [this, alive, generation, ok, error, problem, select_name, entries = std::move(entries)]() mutable {
+        return [this, alive, generation, ok, error, problem, select_name, cleanup,
+                entries = std::move(entries)]() mutable {
             if (alive.expired() || generation != generation_) {
                 return;  // screen gone, or the user has moved on
             }
             if (ok) {
                 show_entries(std::move(entries), select_name);
+                report_cleanup(cleanup);
             } else if (problem.kind != remote::HostKeyProblem::Kind::None) {
                 handle_host_key(problem, select_name);
             } else {
@@ -158,6 +167,19 @@ void BrowserScreen::load(const std::string& select_name) {
             }
         };
     });
+}
+
+// Says what clean_up_leftovers() did, if anything.
+void BrowserScreen::report_cleanup(const remote::LeftoverCleanup& cleanup) {
+    if (!cleanup.restored.empty()) {
+        const std::string what = cleanup.restored.size() == 1
+                                     ? cleanup.restored.front()
+                                     : std::to_string(cleanup.restored.size()) + " files";
+        toast().show("Restored " + what + " after an interrupted replace", view::widgets::ToastTone::Warning, 4500);
+    } else if (cleanup.removed > 0) {
+        toast().show("Cleaned up " + std::to_string(cleanup.removed) +
+                     (cleanup.removed == 1 ? " unfinished upload" : " unfinished uploads"));
+    }
 }
 
 namespace {

@@ -190,6 +190,7 @@ public:
     std::string fail_writing;          // path whose writes fail halfway
     bool fail_part_renames = false;    // renaming a .netshares-part file fails
     std::atomic<bool>* cancel_after_first_chunk = nullptr;
+    std::map<std::string, int64_t> mtimes;  // per file; others are 1700000000
 
     bool is_dir(const std::string& path) const {
         if (path.empty() || dirs.count(path)) return true;
@@ -321,7 +322,8 @@ public:
             const std::string name = rest.substr(0, slash);
             if (!seen.insert(name).second) continue;
             if (slash == std::string::npos) {
-                entries.push_back({name, false, contents.size(), 1700000000});
+                const auto mtime = mtimes.find(file_path);
+                entries.push_back({name, false, contents.size(), mtime == mtimes.end() ? 1700000000 : mtime->second});
             } else {
                 entries.push_back({name, true, 0, 0});
             }
@@ -563,6 +565,55 @@ void test_file_ops() {
     CHECK(!result.ok && result.cancelled && share.files.count("top.txt"));
     result = remote::delete_items(share, "", {remote::Entry{"top.txt", false, 1, 0}});
     CHECK(result.ok && !share.files.count("top.txt"));
+}
+
+void test_leftover_cleanup() {
+    // A folder after uploads were interrupted (the app killed) at different points.
+    MemoryFs share;
+    const int64_t now = 1700000000 + 7200;  // two hours after the default file time
+    share.files["Up/song.mp3"] = "new song";
+    share.files["Up/song.mp3.netshares-old"] = "old song";      // replace finished, backup not deleted
+    share.files["Up/photo.jpg.netshares-old"] = "the original";  // killed between moving aside and renaming
+    share.files["Up/photo.jpg.netshares-part"] = "the new one";
+    share.files["Up/big.bin.netshares-part"] = "half";          // killed mid-upload
+    share.files["Up/busy.bin.netshares-part"] = "in progress";  // another device, right now
+    share.mtimes["Up/busy.bin.netshares-part"] = now - 60;
+    share.files["Up/fresh.txt.netshares-old"] = "moved aside a minute ago";
+    share.mtimes["Up/fresh.txt.netshares-old"] = now - 60;
+    share.files["Up/unknown.netshares-part"] = "no time";
+    share.mtimes["Up/unknown.netshares-part"] = 0;
+    share.files["Up/notes.netshares-part.txt"] = "not ours";    // only the suffix counts
+    share.dirs.insert("Up/Folder.netshares-part");              // folders are never touched
+
+    std::vector<remote::Entry> entries;
+    std::string error;
+    CHECK(share.list_dir("Up", entries, error));
+    const auto result = remote::clean_up_leftovers(share, "Up", entries, now);
+    CHECK(result.removed == 3);  // song's backup, photo's part, big's part
+    CHECK(result.restored.size() == 1 && result.restored[0] == "photo.jpg");
+    CHECK(share.files.count("Up/song.mp3") && !share.files.count("Up/song.mp3.netshares-old"));
+    CHECK(share.files.count("Up/photo.jpg") && share.files["Up/photo.jpg"] == "the original");
+    CHECK(!share.files.count("Up/photo.jpg.netshares-old") && !share.files.count("Up/photo.jpg.netshares-part"));
+    CHECK(!share.files.count("Up/big.bin.netshares-part"));
+    CHECK(share.files.count("Up/busy.bin.netshares-part") && share.files.count("Up/fresh.txt.netshares-old"));
+    CHECK(share.files.count("Up/unknown.netshares-part") && share.files.count("Up/notes.netshares-part.txt"));
+    CHECK(share.is_dir("Up/Folder.netshares-part"));
+
+    // The listing matches what's there now.
+    std::set<std::string> listed;
+    for (const auto& entry : entries) listed.insert(entry.name);
+    CHECK(listed.count("photo.jpg") && listed.count("song.mp3") && listed.count("busy.bin.netshares-part"));
+    CHECK(!listed.count("photo.jpg.netshares-old") && !listed.count("big.bin.netshares-part"));
+    CHECK(entries.size() == 7);
+
+    // Nothing left to do: a second pass changes nothing.
+    const auto again = remote::clean_up_leftovers(share, "Up", entries, now);
+    CHECK(again.removed == 0 && again.restored.empty() && entries.size() == 7);
+
+    // The share's top folder.
+    share.files["top.bin.netshares-part"] = "x";
+    CHECK(share.list_dir("", entries, error));
+    CHECK(remote::clean_up_leftovers(share, "", entries, now).removed == 1 && !share.files.count("top.bin.netshares-part"));
 }
 
 void test_download_engine() {
@@ -1798,6 +1849,7 @@ int main() {
     test_nt_status_from_text();
     test_sort_and_filter();
     test_formatting_and_paths();
+    test_leftover_cleanup();
     test_download_engine();
     test_remove_partial_files();
     test_sftp_error_text();

@@ -16,6 +16,7 @@
 #include "remote_fs.h"
 #include "transfer.h"
 #include "transfer_panel.h"
+#include "upload.h"
 
 #include <cstdint>
 #include <functional>
@@ -54,6 +55,7 @@ private:
     remote::Protocol protocol();  // of the server being browsed
     void apply_view(const std::string& select_name);
     void update_title();
+    void report_cleanup(const remote::LeftoverCleanup& cleanup);
     void update_key_bar();
     void open_selected();
     void go_up();

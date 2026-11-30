@@ -32,7 +32,9 @@ through a phone.
   question and one progress bar (`Tab` has Select all).
 - **Safe transfers:** progress with speed and a cancel key. Files are written under a temporary name
   and only renamed once complete, so a cancelled or failed transfer never leaves a half-written file
-  (if the app is closed mid-download, the leftover is cleared the next time it starts).
+  (if the app is closed mid-download, the leftover is cleared the next time it starts; one left on a
+  server by an interrupted upload is cleared the next time you open that folder, and a file that was
+  being replaced is put back).
   Files that already exist get one question for all: keep both, replace or skip (or set one answer
   for every time in Settings).
 - **Settings** (Tab on the server list): the download and upload folders, what to do with files that

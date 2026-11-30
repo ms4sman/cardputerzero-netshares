@@ -344,4 +344,57 @@ TransferResult run_upload(RemoteFs& remote,
     return result;
 }
 
+namespace {
+
+bool ends_with(const std::string& text, const std::string& suffix) {
+    return text.size() > suffix.size() && text.compare(text.size() - suffix.size(), suffix.size(), suffix) == 0;
+}
+
+} // namespace
+
+LeftoverCleanup clean_up_leftovers(RemoteFs& remote, const std::string& dir, std::vector<Entry>& entries,
+                                   int64_t now, int64_t min_age) {
+    LeftoverCleanup result;
+    const auto path_of = [&dir](const std::string& name) { return dir.empty() ? name : dir + "/" + name; };
+    const auto old_enough = [&](const Entry& entry) {
+        return !entry.is_dir && entry.modified > 0 && now - entry.modified > min_age;
+    };
+    std::set<std::string> names;
+    for (const auto& entry : entries) {
+        names.insert(entry.name);
+    }
+
+    std::vector<Entry> kept;
+    kept.reserve(entries.size());
+    for (const auto& entry : entries) {
+        std::string ignored;
+        if (old_enough(entry) && ends_with(entry.name, kPartSuffix)) {
+            if (remote.remove_file(path_of(entry.name), ignored)) {
+                ++result.removed;
+                continue;
+            }
+        } else if (old_enough(entry) && ends_with(entry.name, kOldSuffix)) {
+            const std::string original = entry.name.substr(0, entry.name.size() - std::string(kOldSuffix).size());
+            if (names.count(original)) {
+                if (remote.remove_file(path_of(entry.name), ignored)) {
+                    ++result.removed;
+                    continue;
+                }
+            } else if (remote.rename(path_of(entry.name), path_of(original), ignored)) {
+                // The replace was interrupted after the original was moved
+                // aside: put it back.
+                result.restored.push_back(original);
+                names.insert(original);
+                Entry restored = entry;
+                restored.name = original;
+                kept.push_back(restored);
+                continue;
+            }
+        }
+        kept.push_back(entry);
+    }
+    entries = std::move(kept);
+    return result;
+}
+
 } // namespace remote

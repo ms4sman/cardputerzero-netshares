@@ -111,7 +111,9 @@ All built and confirmed on a CardputerZero (Gh0st) against an Unraid server, unl
    server dropped it).
 5. **Downloads:** files and folders; free-space check; one keep-both/replace/skip question; progress
    and cancel. Also fixed: the main loop busy-waited (a core at ~97% even when idle; now ~1%).
-6. **Uploads:** picker over the home folder; server free-space check; safe replace.
+6. **Uploads:** picker over the home folder; server free-space check; safe replace. Leftovers of an
+   interrupted upload (the app killed) are tidied up when the folder is next listed, once over an hour
+   old: unfinished parts deleted, a file caught mid-replace put back.
 7. **File management:** new folder, rename, delete (folders recursively), names checked against SMB's rules.
 8. **Store release:** icon, name, share code, store metadata, screenshots, CI and version 1.0.0 done; the
    Template's validator passes. Submitted to the store with the demo video; still to do: a test on the stock OS.
@@ -122,8 +124,6 @@ Guest access is tested against a local Samba server but not yet against Unraid.
 
 - SFTP, with key files (done on `dev`, to be released as 1.1; see [SFTP.md](SFTP.md)); WebDAV (phases 1–4 done on the `webdav` branch, see [WEBDAV.md](WEBDAV.md)), NFS (libnfs,
   user space), FTP/FTPS.
-- Remove stray `.netshares-part` / `.netshares-old` files left on a server when the app is killed mid-upload
-  (the device side is cleaned at startup).
 - Server discovery (mDNS / WS-Discovery); last connection result in the server list.
 - Selecting several files at once: done on the `multi-select` branch (Space marks and moves down, Esc
   clears the marks first, marks stay in the current folder; Enter, rename and details act on the cursor
