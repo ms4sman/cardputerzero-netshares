@@ -181,14 +181,16 @@ std::string fingerprint_lines(const std::string& fingerprint) {
 } // namespace
 
 std::string BrowserScreen::location() {
-    // An SFTP server opened at the home folder has no share name: use the
-    // server's name.
+    // An SFTP server opened at the home folder has no share name, and a
+    // WebDAV path ("remote.php/dav/files/me") means nothing to the user: use
+    // the server's name.
     const std::string& share = view_model().active_share();
-    return remote::location_title(share.empty() ? view_model().active_server().display_name() : share, path_);
+    const auto& server = view_model().active_server();
+    return remote::location_title(share.empty() || server.is_webdav() ? server.display_name() : share, path_);
 }
 
 remote::Protocol BrowserScreen::protocol() {
-    return view_model().active_server().is_sftp() ? remote::Protocol::Sftp : remote::Protocol::Smb;
+    return protocol_of(view_model().active_server());
 }
 
 // The SFTP server's key, or the WebDAV server's certificate, is unknown (ask

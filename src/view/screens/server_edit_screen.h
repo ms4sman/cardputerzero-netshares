@@ -1,10 +1,13 @@
 /*
  * SPDX-License-Identifier: MIT
  *
- * Add or edit a server: SMB or SFTP (the Type row). SFTP servers have a
- * Folder instead of a Share, no guest access or domain, a Key file row
- * (log in with a private key from ~/.ssh instead of a password) and a
+ * Add or edit a server: SMB, SFTP or WebDAV (the Type row). SFTP servers
+ * have a Folder instead of a Share, no guest access or domain, a Key file
+ * row (log in with a private key from ~/.ssh instead of a password) and a
  * Server key row that shows whether the host key is saved and can forget it.
+ * WebDAV servers have a Path, an HTTPS tick box and a Certificate row (a
+ * trusted self-signed certificate; Space forgets it). A WebDAV URL can be
+ * pasted into Host.
  */
 
 #pragma once
@@ -34,6 +37,7 @@ private:
         Type,
         Name,
         Host,
+        Https,
         Share,
         Guest,
         Username,
@@ -56,14 +60,14 @@ private:
     void build_text_field(lv_obj_t* form, Field field, const char* label, const char* placeholder,
                           const std::string& value, bool password);
     void build_checkbox(lv_obj_t* form, Field field, const char* text, bool checked);
-    void build_type_row(lv_obj_t* form, bool sftp);
+    void build_type_row(lv_obj_t* form);
     void build_key_row(lv_obj_t* form);
     void build_key_file_row(lv_obj_t* form);
     void choose_key_file();
     void set_key_file(const std::string& path);
     void type_key_path();
     void set_checked(Field field, bool checked);
-    void set_sftp(bool sftp);
+    void set_type(model::ServerType type);
     bool field_visible(std::size_t field) const;
     void confirm_forget_key();
     model::ServerConfig server_from_fields() const;
@@ -76,11 +80,12 @@ private:
 
     std::array<FieldWidgets, FieldCount> fields_{};
     std::size_t focused_{Host};
-    bool sftp_{false};
-    bool key_saved_{false};       // NetShares has a host key for this host:port
+    model::ServerType type_{model::ServerType::Smb};
+    bool sftp() const { return type_ == model::ServerType::Sftp; }
+    bool webdav() const { return type_ == model::ServerType::WebDav; }
+    bool key_saved_{false};       // a saved host key (SFTP) or certificate (WebDAV) for this host:port
     std::string key_file_;         // SFTP login key (absolute path), empty = password
-    lv_obj_t* type_smb_{nullptr};  // the Type row's two choices
-    lv_obj_t* type_sftp_{nullptr};
+    std::array<lv_obj_t*, 3> type_labels_{};  // the Type row's choices: SMB, SFTP, WebDAV
 };
 
 } // namespace screen

@@ -13,19 +13,36 @@
 
 namespace screen {
 
+inline remote::Protocol protocol_of(const model::ServerConfig& server) {
+    switch (server.type) {
+        case model::ServerType::Sftp: return remote::Protocol::Sftp;
+        case model::ServerType::WebDav: return remote::Protocol::WebDav;
+        case model::ServerType::Smb:
+        default: return remote::Protocol::Smb;
+    }
+}
+
 inline remote::ConnectParams connect_params(const model::ServerConfig& server, const std::string& share = {}) {
     remote::ConnectParams params;
-    params.protocol = server.is_sftp() ? remote::Protocol::Sftp : remote::Protocol::Smb;
-    model::split_host_port(server.host, params.host, params.port, model::default_port(server.type));
+    params.protocol = protocol_of(server);
+    model::split_host_port(server.host, params.host, params.port, model::default_port(server));
     params.share = share.empty() ? server.share : share;
     params.username = server.username;
     params.password = server.password;
-    if (server.is_sftp()) {
-        params.host_key = server.accepted_host_key;
-        params.key_file = server.key_file;
-    } else {
-        params.domain = server.domain;
-        params.guest = server.guest;
+    switch (server.type) {
+        case model::ServerType::Sftp:
+            params.host_key = server.accepted_host_key;
+            params.key_file = server.key_file;
+            break;
+        case model::ServerType::WebDav:
+            params.host_key = server.accepted_host_key;  // a certificate's fingerprint
+            params.tls = server.tls;
+            break;
+        case model::ServerType::Smb:
+        default:
+            params.domain = server.domain;
+            params.guest = server.guest;
+            break;
     }
     return params;
 }

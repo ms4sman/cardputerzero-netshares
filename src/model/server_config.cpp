@@ -21,7 +21,16 @@ std::string trimmed(const std::string& text) {
 } // namespace
 
 uint16_t default_port(ServerType type) {
-    return type == ServerType::Sftp ? 22 : 445;
+    switch (type) {
+        case ServerType::Sftp: return 22;
+        case ServerType::WebDav: return 443;
+        case ServerType::Smb:
+        default: return 445;
+    }
+}
+
+uint16_t default_port(const ServerConfig& server) {
+    return server.is_webdav() && !server.tls ? 80 : default_port(server.type);
 }
 
 bool split_host_port(const std::string& text, std::string& host, uint16_t& port, uint16_t default_port) {
@@ -65,6 +74,13 @@ std::string validate(const ServerConfig& config) {
     }
     if (host.find_first_of(" \t/\\") != std::string::npos) {
         return "Host can't contain spaces or slashes";
+    }
+    if (config.is_webdav()) {
+        // The path is a URL path; a pasted URL has been split by now.
+        if (config.share.find_first_of("\r\n") != std::string::npos) {
+            return "The path can't contain line breaks";
+        }
+        return {};  // a user name is optional: some servers allow guests
     }
     if (config.is_sftp()) {
         // The folder can be a path ("Music", "/srv/media").

@@ -61,7 +61,8 @@ public:
     bool is_adding_server() const;
     model::ServerConfig server_being_edited() const;
     // Validates and saves the server being edited. Returns an empty string on
-    // success (and returns to the server list), or a message to show.
+    // success (and returns to the server list), or a message to show. A
+    // WebDAV URL pasted into Host is split into host, HTTPS and path.
     std::string save_server(const model::ServerConfig& server);
     void delete_server(std::size_t index);
 
@@ -76,13 +77,15 @@ public:
     void open_share(const std::string& share);
     void back_to_shares();
 
-    // SFTP host keys
-    // Trust this key for the active server's next connection (the backend
-    // then saves it in NetShares' known_hosts).
+    // SFTP host keys and WebDAV certificates
+    // Trust this key or certificate for the active server's next connection
+    // (the backend then saves it: known_hosts, trusted_certs).
     void accept_host_key(const std::string& fingerprint);
-    // Whether NetShares' known_hosts has a key for this server.
+    // Whether NetShares has a key (SFTP) or trusted certificate (WebDAV) for
+    // this server.
     bool has_saved_host_key(const model::ServerConfig& server) const;
-    // Removes this server's saved key. Returns an empty string, or a message.
+    // Removes this server's saved key or certificate. Returns an empty
+    // string, or a message.
     std::string forget_host_key(const model::ServerConfig& server);
     const std::string& active_share() const;
     // The browser's sort order and hidden files, remembered between runs.
@@ -125,6 +128,7 @@ public:
 private:
     std::string save_settings(model::Settings settings);
     void remember_quietly(model::Settings settings);
+    static model::ServerConfig with_pasted_url(model::ServerConfig server);
     void set_page(model::AppPage page);
     void servers_changed();
 

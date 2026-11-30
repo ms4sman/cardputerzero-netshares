@@ -55,9 +55,10 @@ void ServerEditScreen::build_content(lv_obj_t* content) {
     lv_obj_set_scroll_dir(form, LV_DIR_VER);
     lv_obj_set_scrollbar_mode(form, LV_SCROLLBAR_MODE_OFF);
 
-    build_type_row(form, server.is_sftp());
+    build_type_row(form);
     build_text_field(form, Name, "Name", "optional", server.name, false);
     build_text_field(form, Host, "Host", "name or IP, e.g. tower", server.host, false);
+    build_checkbox(form, Https, "HTTPS (encrypted)", server.tls);
     build_text_field(form, Share, "Share", "optional: list all shares", server.share, false);
     build_checkbox(form, Guest, "Guest access (no login)", server.guest);
     build_text_field(form, Username, "User", "", server.username, false);
@@ -70,7 +71,7 @@ void ServerEditScreen::build_content(lv_obj_t* content) {
 
     key_bar().set_hints({{"Tab", "Next"}, {"Enter", "Save"}, {"Esc", "Cancel"}});
 
-    set_sftp(server.is_sftp());
+    set_type(server.type);
     focus(adding ? Host : Name);
 }
 
@@ -134,8 +135,8 @@ void ServerEditScreen::build_checkbox(lv_obj_t* form, Field field, const char* t
     set_checked(field, checked);
 }
 
-// "Type   SMB   SFTP": the chosen one in the accent colour.
-void ServerEditScreen::build_type_row(lv_obj_t* form, bool sftp) {
+// "Type   SMB   SFTP   WebDAV": the chosen one in the accent colour.
+void ServerEditScreen::build_type_row(lv_obj_t* form) {
     const auto colors = view::palette(view_model().is_dark_mode());
     auto* row = make_row(form);
 
@@ -146,16 +147,16 @@ void ServerEditScreen::build_type_row(lv_obj_t* form, bool sftp) {
     lv_obj_align(label, LV_ALIGN_LEFT_MID, kLabelX, 0);
 
     const auto* font = assets().load_standard_font(13, app::StandardFontWeight::Bold);
-    type_smb_ = lv_label_create(row);
-    lv_label_set_text(type_smb_, "SMB");
-    lv_obj_set_style_text_font(type_smb_, font, 0);
-    lv_obj_align(type_smb_, LV_ALIGN_LEFT_MID, kInputX + 6, 0);
-    type_sftp_ = lv_label_create(row);
-    lv_label_set_text(type_sftp_, "SFTP");
-    lv_obj_set_style_text_font(type_sftp_, font, 0);
-    lv_obj_align(type_sftp_, LV_ALIGN_LEFT_MID, kInputX + 56, 0);
+    const char* names[] = {"SMB", "SFTP", "WebDAV"};
+    const int32_t offsets[] = {6, 56, 110};
+    for (std::size_t i = 0; i < type_labels_.size(); ++i) {
+        type_labels_[i] = lv_label_create(row);
+        lv_label_set_text(type_labels_[i], names[i]);
+        lv_obj_set_style_text_font(type_labels_[i], font, 0);
+        lv_obj_align(type_labels_[i], LV_ALIGN_LEFT_MID, kInputX + offsets[i], 0);
+    }
 
-    fields_[Type] = {row, label, type_smb_, true, sftp};
+    fields_[Type] = {row, label, type_labels_[0], true, false};
 }
 
 // "Key file   ~/.ssh/id_ed25519" (SFTP only). Space opens the picker.
@@ -178,7 +179,7 @@ void ServerEditScreen::build_key_file_row(lv_obj_t* form) {
     fields_[KeyFile] = {row, label, value, true, false};
 }
 
-// "Server key   Saved · Space: forget" (SFTP only).
+// "Server key   Saved · Space: forget" (SFTP), "Certificate ..." (WebDAV).
 void ServerEditScreen::build_key_row(lv_obj_t* form) {
     const auto colors = view::palette(view_model().is_dark_mode());
     auto* row = make_row(form);
@@ -196,18 +197,22 @@ void ServerEditScreen::build_key_row(lv_obj_t* form) {
     fields_[HostKey] = {row, label, status, true, false};
 }
 
-// Switches the form between SMB and SFTP: the Type row's highlight, the
-// Share/Folder label, which rows show, and the saved-key status.
-void ServerEditScreen::set_sftp(bool sftp) {
-    sftp_ = sftp;
-    fields_[Type].checked = sftp;
+// Switches the form between SMB, SFTP and WebDAV: the Type row's highlight,
+// the Share/Folder/Path label, which rows show, and the saved-key status.
+void ServerEditScreen::set_type(model::ServerType type) {
+    type_ = type;
     const auto colors = view::palette(view_model().is_dark_mode());
-    lv_obj_set_style_text_color(type_smb_, sftp ? colors.text_disabled : colors.primary, 0);
-    lv_obj_set_style_text_color(type_sftp_, sftp ? colors.primary : colors.text_disabled, 0);
-
-    lv_label_set_text(fields_[Share].label, sftp ? "Folder" : "Share");
-    lv_textarea_set_placeholder_text(fields_[Share].input,
-                                     sftp ? "optional: your home folder" : "optional: list all shares");
+    for (std::size_t i = 0; i < type_labels_.size(); ++i) {
+        const bool chosen = static_cast<std::size_t>(type) == i;
+        lv_obj_set_style_text_color(type_labels_[i], chosen ? colors.primary : colors.text_disabled, 0);
+    }
+    lv_label_set_text(fields_[Share].label, sftp() ? "Folder" : webdav() ? "Path" : "Share");
+    lv_textarea_set_placeholder_text(fields_[Share].input, sftp()     ? "optional: your home folder"
+                                                           : webdav() ? "e.g. remote.php/dav/files/me"
+                                                                      : "optional: list all shares");
+    lv_textarea_set_placeholder_text(fields_[Host].input,
+                                     webdav() ? "name, or paste the WebDAV URL" : "name or IP, e.g. tower");
+    lv_label_set_text(fields_[HostKey].label, webdav() ? "Certificate" : "Server key");
     refresh_enabled();
 }
 
@@ -215,7 +220,8 @@ void ServerEditScreen::set_sftp(bool sftp) {
 // which follows the host as it's typed).
 model::ServerConfig ServerEditScreen::server_from_fields() const {
     model::ServerConfig server;
-    server.type = sftp_ ? model::ServerType::Sftp : model::ServerType::Smb;
+    server.type = type_;
+    server.tls = fields_[Https].checked;
     server.name = text_of(fields_[Name].input);
     server.host = text_of(fields_[Host].input);
     server.share = text_of(fields_[Share].input);
@@ -224,7 +230,7 @@ model::ServerConfig ServerEditScreen::server_from_fields() const {
     server.password = text_of(fields_[Password].input);
     server.remember_password = fields_[RememberPassword].checked;
     server.domain = text_of(fields_[Domain].input);
-    server.key_file = sftp_ ? key_file_ : std::string{};
+    server.key_file = sftp() ? key_file_ : std::string{};
     return server;
 }
 
@@ -277,12 +283,15 @@ void ServerEditScreen::set_key_file(const std::string& path) {
 
 void ServerEditScreen::confirm_forget_key() {
     const model::ServerConfig server = server_from_fields();
-    confirm("Forget the saved key? The next connection asks again.", server.host, "Forget", true,
-            [this, server]() {
+    const bool certificate = webdav();
+    confirm(certificate ? "Forget the trusted certificate? The next connection asks again."
+                        : "Forget the saved key? The next connection asks again.",
+            server.host, "Forget", true, [this, server, certificate]() {
                 if (const auto error = view_model().forget_host_key(server); !error.empty()) {
                     toast().show(error, view::widgets::ToastTone::Error, 3200);
                 } else {
-                    toast().show("Saved key forgotten", view::widgets::ToastTone::Success);
+                    toast().show(certificate ? "Certificate forgotten" : "Saved key forgotten",
+                                 view::widgets::ToastTone::Success);
                 }
                 refresh_enabled();
                 move_focus(-1);  // the Key row is now disabled
@@ -302,10 +311,14 @@ bool ServerEditScreen::field_visible(std::size_t field) const {
     switch (field) {
         case Guest:
         case Domain:
-            return !sftp_;
+            return type_ == model::ServerType::Smb;
         case KeyFile:
+            return sftp();
+        case Https:
+            return webdav();
         case HostKey:
-            return sftp_;
+            // WebDAV over plain HTTP has no certificate.
+            return sftp() || (webdav() && fields_[Https].checked);
         default:
             return true;
     }
@@ -315,7 +328,7 @@ bool ServerEditScreen::field_enabled(std::size_t field) const {
     if (!field_visible(field)) {
         return false;
     }
-    const bool guest = !sftp_ && fields_[Guest].checked;
+    const bool guest = type_ == model::ServerType::Smb && fields_[Guest].checked;
     switch (field) {
         case Username:
         case RememberPassword:
@@ -331,15 +344,18 @@ bool ServerEditScreen::field_enabled(std::size_t field) const {
 }
 
 void ServerEditScreen::refresh_enabled() {
-    if (sftp_) {
+    if (sftp() || webdav()) {
         key_saved_ = view_model().has_saved_host_key(server_from_fields());
-        lv_label_set_text(fields_[HostKey].input, key_saved_ ? "Saved  \xC2\xB7  Space: forget" : "Not saved yet");
+        const char* none = webdav() ? "None (only kept for self-signed)" : "Not saved yet";
+        lv_label_set_text(fields_[HostKey].input, key_saved_ ? "Saved  \xC2\xB7  Space: forget" : none);
+    }
+    if (sftp()) {
         const std::string key_text =
             key_file_.empty() ? "None  \xC2\xB7  Space: choose" : model::display_path(key_file_, model::home_dir());
         lv_label_set_text(fields_[KeyFile].input, key_text.c_str());
     }
     // With a key, the password field holds the key's passphrase.
-    const bool key = sftp_ && !key_file_.empty();
+    const bool key = sftp() && !key_file_.empty();
     lv_label_set_text(fields_[Password].label, key ? "Passphrase" : "Password");
     lv_textarea_set_placeholder_text(fields_[Password].input, key ? "if the key has one" : "");
     lv_label_set_text(fields_[RememberPassword].label, key ? "Remember passphrase" : "Remember password");
@@ -445,10 +461,13 @@ bool ServerEditScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
 
     auto& widgets = fields_[focused_];
     if (focused_ == Type) {
-        // Space, or Left/Right (Z/C too: this row isn't text entry).
+        // Space or Right: the next type; Left: the previous one (Z/C too:
+        // this row isn't text entry).
         if (phase == platform::KeyPhase::Press &&
             (key == ' ' || platform::is_left(key, false) || platform::is_right(key, false))) {
-            set_sftp(!sftp_);
+            const int count = static_cast<int>(type_labels_.size());
+            const int step = platform::is_left(key, false) ? count - 1 : 1;
+            set_type(static_cast<model::ServerType>((static_cast<int>(type_) + step) % count));
             return true;
         }
         return false;
@@ -471,19 +490,26 @@ bool ServerEditScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
         if (key == ' ' && phase == platform::KeyPhase::Press) {
             set_checked(static_cast<Field>(focused_), !widgets.checked);
             refresh_enabled();
+            if (focused_ == Https && !widgets.checked) {
+                toast().show("Without HTTPS, the password is sent unencrypted",
+                             view::widgets::ToastTone::Warning, 3500);
+            }
             return true;
         }
         return false;
     }
     const bool edited = edit_text(widgets.input, key);
-    if (edited && focused_ == Host && sftp_) {
-        refresh_enabled();  // the Key row follows the host being typed
+    if (edited && focused_ == Host && (sftp() || webdav())) {
+        refresh_enabled();  // the Server key / Certificate row follows the host being typed
     }
     return edited;
 }
 
 void ServerEditScreen::save() {
     const model::ServerConfig server = server_from_fields();
+    // Plain HTTP: the tick box, unless a pasted URL says otherwise.
+    const bool plain_http = server.is_webdav() && (server.host.rfind("http://", 0) == 0 ||
+                                                   (server.host.rfind("https://", 0) != 0 && !server.tls));
     const std::string error = view_model().save_server(server);
     if (!error.empty()) {
         toast().show(error, view::widgets::ToastTone::Error, 3200);
@@ -494,6 +520,11 @@ void ServerEditScreen::save() {
                      view::widgets::ToastTone::Warning, 4000);
         return;
     }
+    if (plain_http) {
+        toast().show("Saved. Without HTTPS the password is sent unencrypted", view::widgets::ToastTone::Warning,
+                     4000);
+        return;
+    }
     toast().show("Server saved", view::widgets::ToastTone::Success);
 }
 
@@ -502,9 +533,9 @@ view::widgets::HelpContent ServerEditScreen::help() const {
             {
                 {"Tab / Down", "Next field (Up: back)"},
                 {"Type", "Edit the field"},
-                {"Space", "Tick; SMB/SFTP; forget key"},
+                {"Space", "Tick; next type; forget key"},
                 {"Enter / Esc", "Save / cancel"},
-                {"Host", "Add :port if not 445/22"},
+                {"Host", "Add :port; WebDAV: or a URL"},
                 {"Remember", "Off: asked on connect"},
                 {"Key file", "Space: pick from ~/.ssh"},
             }};

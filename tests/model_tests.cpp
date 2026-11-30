@@ -301,6 +301,45 @@ void test_ssh_keys() {
     CHECK(!smb.uses_key());
 }
 
+void test_webdav_servers() {
+    model::ServerConfig dav = valid_server();
+    dav.type = model::ServerType::WebDav;
+    dav.host = "cloud.example.com";
+    dav.share = "remote.php/dav/files/me";
+    CHECK(dav.is_webdav() && !dav.has_share_list() && dav.tls);
+    CHECK(model::validate(dav).empty());
+    auto guest = dav;
+    guest.username.clear();
+    CHECK(model::validate(guest).empty());  // anonymous WebDAV is allowed
+    auto broken = dav;
+    broken.share = "a\nb";
+    CHECK(!model::validate(broken).empty());
+
+    // Saved with its type and HTTPS choice; other types don't get an https line.
+    auto plain = dav;
+    plain.tls = false;
+    plain.host = "nas:5005";
+    const std::string text = model::serialize_servers({dav, plain, valid_server()});
+    CHECK(text.find("type=webdav\nhttps=yes\n") != std::string::npos);
+    CHECK(text.find("type=webdav\nhttps=no\n") != std::string::npos);
+    CHECK(text.find("type=smb\nhttps") == std::string::npos);
+    const auto parsed = model::parse_servers(text);
+    CHECK(parsed.size() == 3);
+    if (parsed.size() == 3) {
+        CHECK(parsed[0].is_webdav() && parsed[0].tls && parsed[0].share == "remote.php/dav/files/me");
+        CHECK(parsed[1].is_webdav() && !parsed[1].tls && parsed[1].host == "nas:5005");
+        CHECK(!parsed[2].is_webdav() && parsed[2].tls);
+    }
+
+    // Default ports follow HTTPS.
+    CHECK(model::default_port(model::ServerType::WebDav) == 443);
+    CHECK(model::default_port(dav) == 443 && model::default_port(plain) == 80);
+    CHECK(model::default_port(valid_server()) == 445);
+    std::string host;
+    uint16_t port = 0;
+    CHECK(model::split_host_port(plain.host, host, port, model::default_port(plain)) && host == "nas" && port == 5005);
+}
+
 void test_known_hosts() {
     CHECK(model::known_host_name("Tower", 22) == "tower");
     CHECK(model::known_host_name("10.0.0.5", 2222) == "[10.0.0.5]:2222");
@@ -475,6 +514,7 @@ int main() {
     test_parse_tolerates_junk();
     test_file_save_and_load();
     test_sftp_servers();
+    test_webdav_servers();
     test_ssh_keys();
     test_known_hosts();
     test_settings_round_trip();

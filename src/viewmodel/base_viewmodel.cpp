@@ -8,6 +8,7 @@
 #include "known_hosts.h"
 #include "settings.h"
 #include "ssh_keys.h"
+#include "dav_protocol.h"
 #include "trusted_certs.h"
 
 #include <utility>
@@ -166,7 +167,25 @@ model::ServerConfig BaseViewModel::server_being_edited() const {
     return {};
 }
 
-std::string BaseViewModel::save_server(const model::ServerConfig& server) {
+// "https://cloud.example.com/remote.php/dav/files/me/" pasted into a WebDAV
+// server's Host: split into host, HTTPS and path (the URL's path wins over
+// the Path field unless it's just "/").
+model::ServerConfig BaseViewModel::with_pasted_url(model::ServerConfig server) {
+    bool tls = true;
+    std::string host;
+    std::string path;
+    if (server.is_webdav() && remote::split_dav_url(server.host, tls, host, path)) {
+        server.host = host;
+        server.tls = tls;
+        if (path != "/") {
+            server.share = path.substr(1);
+        }
+    }
+    return server;
+}
+
+std::string BaseViewModel::save_server(const model::ServerConfig& entered) {
+    const model::ServerConfig server = with_pasted_url(entered);
     auto error = model::validate(server);
     if (!error.empty()) {
         return error;
@@ -182,11 +201,15 @@ std::string BaseViewModel::save_server(const model::ServerConfig& server) {
     if (!cleaned.remember_password) {
         cleaned.password.clear();
     }
-    if (cleaned.is_sftp()) {  // SMB-only settings
+    if (!cleaned.has_share_list()) {  // SMB-only settings
         cleaned.guest = false;
         cleaned.domain.clear();
-    } else {  // SFTP-only
+    }
+    if (!cleaned.is_sftp()) {  // SFTP-only
         cleaned.key_file.clear();
+    }
+    if (!cleaned.is_webdav()) {  // WebDAV-only
+        cleaned.tls = true;
     }
     cleaned.accepted_host_key.clear();
 
@@ -232,12 +255,12 @@ void BaseViewModel::begin_connect(std::size_t index, const std::string& password
         server.password = password;
     }
     // A server saved with a share opens straight into it; Esc from its top
-    // folder still reaches the share list. SFTP servers always open in the
-    // browser, at their folder (or the home folder).
+    // folder still reaches the share list. SFTP and WebDAV servers always
+    // open in the browser, at their folder (SFTP: or the home folder).
     const std::string share = server.share;
-    const bool sftp = server.is_sftp();
+    const bool no_share_list = !server.has_share_list();
     model_.set_active_server(std::move(server));
-    if (sftp || !share.empty()) {
+    if (no_share_list || !share.empty()) {
         open_share(share);
     } else {
         set_page(model::AppPage::Shares);
@@ -254,8 +277,8 @@ void BaseViewModel::open_share(const std::string& share) {
 }
 
 void BaseViewModel::back_to_shares() {
-    // SFTP servers have no share list: back to the servers.
-    if (model_.active_server().is_sftp()) {
+    // SFTP and WebDAV servers have no share list: back to the servers.
+    if (!model_.active_server().has_share_list()) {
         show_servers();
         return;
     }
@@ -268,20 +291,35 @@ void BaseViewModel::accept_host_key(const std::string& fingerprint) {
     model_.set_active_server(std::move(server));
 }
 
-bool BaseViewModel::has_saved_host_key(const model::ServerConfig& server) const {
+bool BaseViewModel::has_saved_host_key(const model::ServerConfig& entered) const {
+    const model::ServerConfig server = with_pasted_url(entered);
     std::string host;
     uint16_t port = 0;
-    return server.is_sftp() && model::split_host_port(server.host, host, port, model::default_port(server.type)) &&
-           model::has_known_host(model::known_hosts_path(), host, port);
+    if (!model::split_host_port(server.host, host, port, model::default_port(server))) {
+        return false;
+    }
+    if (server.is_sftp()) {
+        return model::has_known_host(model::known_hosts_path(), host, port);
+    }
+    remote::TrustedCert ignored;
+    return server.is_webdav() && server.tls &&
+           remote::find_trusted_cert(model::trusted_certs_path(), host, port, ignored);
 }
 
-std::string BaseViewModel::forget_host_key(const model::ServerConfig& server) {
+std::string BaseViewModel::forget_host_key(const model::ServerConfig& entered) {
+    const model::ServerConfig server = with_pasted_url(entered);
     std::string host;
     uint16_t port = 0;
-    if (!model::split_host_port(server.host, host, port, model::default_port(server.type))) {
+    if (!model::split_host_port(server.host, host, port, model::default_port(server))) {
         return "Port must be a number from 1 to 65535";
     }
     std::string error;
+    if (server.is_webdav()) {
+        if (!remote::forget_trusted_cert(model::trusted_certs_path(), host, port, error)) {
+            return "Couldn't forget the certificate: " + error;
+        }
+        return {};
+    }
     if (!model::forget_known_host(model::known_hosts_path(), host, port, error)) {
         return "Couldn't forget the key: " + error;
     }

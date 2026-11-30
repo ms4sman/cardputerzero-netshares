@@ -80,9 +80,10 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
 ## Screens
 
 1. **Servers:** the saved list (empty state: "Press 5 to add one").
-2. **Server edit:** type (SMB or SFTP), name, host (optionally `host:port`), share or (SFTP) folder,
-   guest access (SMB), user, key file (SFTP: Space picks one from `~/.ssh`), password or passphrase,
-   remember password, domain (SMB), saved server key (SFTP: Space forgets it).
+2. **Server edit:** type (SMB, SFTP or WebDAV), name, host (optionally `host:port`; WebDAV: or a
+   pasted URL), HTTPS (WebDAV), share or (SFTP) folder or (WebDAV) path, guest access (SMB), user, key
+   file (SFTP: Space picks one from `~/.ssh`), password or passphrase, remember password, domain (SMB),
+   saved server key (SFTP) or trusted certificate (WebDAV; Space forgets it).
 3. **Shares:** the server's shares, without hidden and system ones (skipped if the server names a share,
    and for SFTP servers).
 4. **Browser:** folders first, type icons, sizes; the upload picker is a mode of this screen, over the
@@ -119,7 +120,7 @@ Guest access is tested against a local Samba server but not yet against Unraid.
 
 ## Later
 
-- SFTP, with key files (done on `dev`, to be released as 1.1; see [SFTP.md](SFTP.md)); WebDAV (being planned, see [WEBDAV.md](WEBDAV.md)), NFS (libnfs,
+- SFTP, with key files (done on `dev`, to be released as 1.1; see [SFTP.md](SFTP.md)); WebDAV (phases 1–4 done on the `webdav` branch, see [WEBDAV.md](WEBDAV.md)), NFS (libnfs,
   user space), FTP/FTPS.
 - Remove stray `.netshares-part` / `.netshares-old` files left on a server when the app is killed mid-upload
   (the device side is cleaned at startup).

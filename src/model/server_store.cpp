@@ -53,7 +53,10 @@ bool parse_bool(const std::string& value) {
 }
 
 void set_field(ServerConfig& server, const std::string& key, const std::string& value) {
-    if (key == "type") server.type = value == "sftp" ? ServerType::Sftp : ServerType::Smb;
+    if (key == "type") {
+        server.type = value == "sftp" ? ServerType::Sftp : value == "webdav" ? ServerType::WebDav : ServerType::Smb;
+    }
+    else if (key == "https") server.tls = parse_bool(value);
     else if (key == "name") server.name = value;
     else if (key == "host") server.host = value;
     else if (key == "share") server.share = value;
@@ -77,7 +80,10 @@ std::string serialize_servers(const std::vector<ServerConfig>& servers) {
     out << kHeader;
     for (const auto& server : servers) {
         out << "\n[server]\n";
-        out << "type=" << (server.is_sftp() ? "sftp" : "smb") << '\n';
+        out << "type=" << (server.is_sftp() ? "sftp" : server.is_webdav() ? "webdav" : "smb") << '\n';
+        if (server.is_webdav()) {
+            out << "https=" << (server.tls ? "yes" : "no") << '\n';
+        }
         out << "name=" << escape(server.name) << '\n';
         out << "host=" << escape(server.host) << '\n';
         out << "share=" << escape(server.share) << '\n';

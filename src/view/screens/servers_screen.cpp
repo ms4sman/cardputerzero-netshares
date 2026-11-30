@@ -52,6 +52,8 @@ void ServersScreen::reload() {
         item.text = server.display_name();
         if (server.is_sftp()) {
             item.detail = "sftp";
+        } else if (server.is_webdav()) {
+            item.detail = server.tls ? "webdav" : "webdav (http)";
         } else if (!server.share.empty()) {
             item.detail = server.share;
         } else if (!server.name.empty()) {

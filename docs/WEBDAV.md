@@ -1,8 +1,9 @@
 # WebDAV support: design
 
-Status: phases 1 to 3 done on the `webdav` branch (2026-11-30): the backend is complete, with
-certificate trust for self-signed servers, and its live tests pass against Apache (HTTP and HTTPS) and
-the owner's Nextcloud. The speed test on the device is still to do. Next: phase 4 (the server form).
+Status: phases 1 to 4 done on the `webdav` branch (2026-11-30): WebDAV works in the app (checked in
+the desktop simulator), with certificate trust for self-signed servers; the live tests pass against
+Apache (HTTP and HTTPS) and the owner's Nextcloud. Still to do: the speed test and a check on the
+device, then phase 5 (release).
 
 ## Goal
 
@@ -79,7 +80,10 @@ A third type on the server form: **SMB / SFTP / WebDAV**. WebDAV servers are add
 A pasted full URL (`https://cloud.example.com/remote.php/dav/files/me/`) in the Host field is split into
 these fields when saved, so people can copy it from Nextcloud's settings (Files → Settings → WebDAV).
 
-The browser opens straight at the path, like SFTP; Esc at the top goes back to the server list.
+The browser opens straight at the path, like SFTP, titled with the server's name (the WebDAV path means
+little to the user); Esc at the top goes back to the server list. The server list's detail column shows
+`webdav` (or `webdav (http)`). Unticking HTTPS, and saving a server without it, show a warning that the
+password is sent unencrypted.
 
 ## Security
 
