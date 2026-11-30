@@ -102,5 +102,5 @@ Bug reports and pull requests are welcome.
 MIT. See [LICENSE](LICENSE). Derived from the MIT-licensed
 [CardputerZero Template](https://github.com/CardputerZero/Template).
 Bundled icons are under their own license ([assets/fonts/LICENSE.txt](assets/fonts/LICENSE.txt)).
-libsmb2 and libssh are LGPL-2.1 and are linked dynamically, from Debian's `libsmb2-6` and `libssh-4`
-packages.
+libsmb2 and libssh (LGPL-2.1), libcurl, expat and OpenSSL are linked dynamically, from Debian's
+packages; LVGL is compiled in. Details and license texts: [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

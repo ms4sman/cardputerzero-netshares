@@ -171,7 +171,9 @@ Conclusions:
    tests and CI.
 3. **Host keys:** known_hosts, the trust dialog, the changed-key stop, "Forget saved key".
 4. **UI:** server form Type row, SFTP fields, skipping the share list, help text.
-5. **Release:** third-party notice for libssh, `Depends: libssh-4`, README, screenshots, 1.1.0.
+5. **Release:** third-party notice for libssh, `Depends: libssh-4`, README, screenshots, 1.1.0. The
+   notices and store text are done (with WebDAV's, on the `webdav` branch); the rest comes with the
+   1.1 release, which carries SFTP and WebDAV together.
 6. **Key files (done early, for 1.1):** the Key file row and its `~/.ssh/` picker, passphrases.
 
 ## Decisions

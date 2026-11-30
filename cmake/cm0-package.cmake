@@ -23,7 +23,7 @@ set(APP_DEBIAN_ARCHITECTURE "arm64" CACHE STRING "Debian package architecture")
 # a cache entry: a cached value survives edits to this file in an existing
 # build folder, which once produced a package with the old placeholder.
 set(APP_MAINTAINER "ms4sman <56928402+ms4sman@users.noreply.github.com>")
-set(APP_PACKAGE_DESCRIPTION "Browse and transfer files on SMB network shares" CACHE STRING "Debian package summary")
+set(APP_PACKAGE_DESCRIPTION "Browse and transfer files on SMB, SFTP and WebDAV servers" CACHE STRING "Debian package summary")
 # OFF: NetShares is launched from APPLaunch and never runs as a service. The
 # Template's service unit has no User= line, so it would run as root, which
 # the store rejects.
@@ -84,6 +84,10 @@ install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/README.md"
 install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/assets/fonts/LICENSE.txt"
     DESTINATION "${CMAKE_INSTALL_DOCDIR}"
     RENAME "third-party-assets-license.txt"
+)
+install(FILES "${CMAKE_CURRENT_SOURCE_DIR}/THIRD-PARTY-NOTICES.md"
+    DESTINATION "${CMAKE_INSTALL_DOCDIR}"
+    RENAME "third-party-notices.md"
 )
 
 set(CPACK_GENERATOR "DEB")

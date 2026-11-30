@@ -1,9 +1,9 @@
 # WebDAV support: design
 
-Status: phases 1 to 4 done on the `webdav` branch (2026-11-30): WebDAV works in the app (checked in
+Status: phases 1 to 5 done on the `webdav` branch (2026-11-30): WebDAV works in the app (checked in
 the desktop simulator), with certificate trust for self-signed servers; the live tests pass against
-Apache (HTTP and HTTPS) and the owner's Nextcloud. Still to do: the speed test and a check on the
-device, then phase 5 (release).
+Apache (HTTP and HTTPS) and the owner's Nextcloud; the notices and store text are written. Still to
+do: the speed test and a check on the device, then the 1.1 release.
 
 ## Goal
 
@@ -163,7 +163,10 @@ First look at the owner's Nextcloud (2026-11-30), reached through a reverse prox
 3. **Certificates:** CA checking, the trust dialog for self-signed certificates, the changed-certificate
    stop, forgetting.
 4. **UI:** the WebDAV type on the form, URL pasting, the HTTPS warning, help text.
-5. **Release:** third-party notices (curl, expat), `Depends`, README, store text.
+5. **Release:** third-party notices (curl, expat, OpenSSL, plus LVGL and its QR code library, which are
+   compiled in: [THIRD-PARTY-NOTICES.md](../THIRD-PARTY-NOTICES.md), also installed with the package),
+   `Depends`, README, About screen, store text. Done 2026-11-30; the version bump, screenshots and the
+   device and stock-OS checks happen with the 1.1 release itself.
 
 ## Decisions
 

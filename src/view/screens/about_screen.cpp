@@ -54,8 +54,8 @@ void AboutScreen::build_content(lv_obj_t* content) {
     y += 2;
     add_line(std::string("Version ") + NETSHARES_VERSION, font, colors.text);
     add_line("MIT license, by ms4sman", font, colors.text);
-    add_line("Uses libsmb2 and libssh", font, colors.text_disabled);
-    add_line("(LGPL-2.1, from Debian)", font, colors.text_disabled);
+    add_line("libsmb2, libssh (LGPL-2.1)", font, colors.text_disabled);
+    add_line("curl, expat, OpenSSL, LVGL", font, colors.text_disabled);
     add_line("DejaVu fonts, Phosphor icons", font, colors.text_disabled);
     add_line("Source code: scan the QR", font, colors.text);
 
@@ -93,6 +93,7 @@ view::widgets::HelpContent AboutScreen::help() const {
                 {"QR code", "Opens the source on GitHub"},
                 {"Source", "github.com/ms4sman/"},
                 {"", "cardputerzero-netshares"},
+                {"Notices", "/usr/share/doc/netshares"},
             }};
 }
 
