@@ -1129,6 +1129,64 @@ void test_sftp(const std::string& host, uint16_t port, const std::string& host_k
     CHECK(!fs->connected());
 }
 
+// Key-file logins, with the throwaway keys scripts/test-sftp-setup.sh makes.
+void test_sftp_keys(const std::string& host, uint16_t port, const std::string& host_key) {
+    const std::string keys = "/srv/netshares-test/keys";
+    if (!std::filesystem::exists(keys + "/id_ed25519")) {
+        std::printf("SFTP key tests skipped (run scripts/test-sftp-setup.sh again to make the test keys)\n");
+        return;
+    }
+    auto fs = remote::make_remote_fs();
+    std::string error;
+    remote::ConnectParams login;
+    login.protocol = remote::Protocol::Sftp;
+    login.host = host;
+    login.port = port;
+    login.username = "nstest";
+    login.share = "/srv/netshares-test/files";
+    login.host_key = host_key;
+    std::vector<remote::Entry> entries;
+
+    // Without a passphrase, in OpenSSH's format and the older PEM one.
+    login.key_file = keys + "/id_ed25519";
+    CHECK(fs->connect(login, error));
+    CHECK(fs->list_dir("", entries, error) && !entries.empty());
+    login.key_file = keys + "/id_rsa_pem";
+    CHECK(fs->connect(login, error));
+
+    // With a passphrase: needed, checked, then accepted.
+    login.key_file = keys + "/id_ed25519_pass";
+    CHECK(!fs->connect(login, error));
+    CHECK(error == "The key id_ed25519_pass needs its passphrase (or isn't a private key)");
+    login.password = "not-the-passphrase";
+    CHECK(!fs->connect(login, error));
+    CHECK(error == "Wrong passphrase for the key id_ed25519_pass");
+    CHECK(!contains(error, "not-the-passphrase"));
+    login.password = "nstest-key-pass";
+    CHECK(fs->connect(login, error));
+    CHECK(fs->connected_to(login));
+    auto by_password = login;
+    by_password.key_file.clear();
+    CHECK(!fs->connected_to(by_password));  // the key is part of the login
+
+    // A key the server doesn't know. The account's password in the
+    // passphrase field doesn't log in either: no fallback to passwords.
+    login.key_file = keys + "/id_other";
+    login.password = "nstest-pass";
+    CHECK(!fs->connect(login, error));
+    CHECK(error == "The server didn't accept this key for nstest");
+
+    // Not a key at all, or no file.
+    login.password.clear();
+    login.key_file = keys + "/id_ed25519.pub";
+    CHECK(!fs->connect(login, error));
+    CHECK(contains(error, "isn't a private key"));
+    login.key_file = keys + "/no-such-key";
+    CHECK(!fs->connect(login, error));
+    CHECK(error == "Key file not found: no-such-key");
+    CHECK(!fs->connected());
+}
+
 } // namespace
 
 void test_sftp_error_text() {
@@ -1318,6 +1376,7 @@ int main() {
             ++failures;
         } else {
             test_sftp(host, port && *port ? static_cast<uint16_t>(std::atoi(port)) : 2222, key);
+            test_sftp_keys(host, port && *port ? static_cast<uint16_t>(std::atoi(port)) : 2222, key);
             std::printf("SFTP integration tests ran against %s\n", host);
         }
     } else {

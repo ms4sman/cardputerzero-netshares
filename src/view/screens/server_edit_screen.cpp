@@ -5,11 +5,14 @@
 #include "server_edit_screen.h"
 
 #include "asset_manager.h"
+#include "settings.h"
+#include "ssh_keys.h"
 #include "theme.h"
 #include "toast.h"
 #include "ui_const.h"
 
 #include <string>
+#include <vector>
 
 namespace screen {
 namespace {
@@ -58,6 +61,8 @@ void ServerEditScreen::build_content(lv_obj_t* content) {
     build_text_field(form, Share, "Share", "optional: list all shares", server.share, false);
     build_checkbox(form, Guest, "Guest access (no login)", server.guest);
     build_text_field(form, Username, "User", "", server.username, false);
+    key_file_ = server.key_file;
+    build_key_file_row(form);
     build_text_field(form, Password, "Password", "", server.password, true);
     build_checkbox(form, RememberPassword, "Remember password", server.remember_password);
     build_text_field(form, Domain, "Domain", "optional", server.domain, false);
@@ -153,13 +158,33 @@ void ServerEditScreen::build_type_row(lv_obj_t* form, bool sftp) {
     fields_[Type] = {row, label, type_smb_, true, sftp};
 }
 
-// "Key   Saved · Space: forget" (SFTP only).
+// "Key file   ~/.ssh/id_ed25519" (SFTP only). Space opens the picker.
+void ServerEditScreen::build_key_file_row(lv_obj_t* form) {
+    const auto colors = view::palette(view_model().is_dark_mode());
+    auto* row = make_row(form);
+
+    auto* label = lv_label_create(row);
+    lv_label_set_text(label, "Key file");
+    lv_obj_set_style_text_font(label, assets().load_standard_font(12), 0);
+    lv_obj_set_style_text_color(label, colors.text_disabled, 0);
+    lv_obj_align(label, LV_ALIGN_LEFT_MID, kLabelX, 0);
+
+    auto* value = lv_label_create(row);
+    lv_obj_set_style_text_font(value, assets().load_standard_font(13), 0);
+    lv_obj_set_width(value, kInputWidth - 6);
+    lv_label_set_long_mode(value, LV_LABEL_LONG_DOT);
+    lv_obj_align(value, LV_ALIGN_LEFT_MID, kInputX + 6, 0);
+
+    fields_[KeyFile] = {row, label, value, true, false};
+}
+
+// "Server key   Saved · Space: forget" (SFTP only).
 void ServerEditScreen::build_key_row(lv_obj_t* form) {
     const auto colors = view::palette(view_model().is_dark_mode());
     auto* row = make_row(form);
 
     auto* label = lv_label_create(row);
-    lv_label_set_text(label, "Key");
+    lv_label_set_text(label, "Server key");
     lv_obj_set_style_text_font(label, assets().load_standard_font(12), 0);
     lv_obj_set_style_text_color(label, colors.text_disabled, 0);
     lv_obj_align(label, LV_ALIGN_LEFT_MID, kLabelX, 0);
@@ -199,7 +224,55 @@ model::ServerConfig ServerEditScreen::server_from_fields() const {
     server.password = text_of(fields_[Password].input);
     server.remember_password = fields_[RememberPassword].checked;
     server.domain = text_of(fields_[Domain].input);
+    server.key_file = sftp_ ? key_file_ : std::string{};
     return server;
+}
+
+// The picker: "No key", the private keys in ~/.ssh, and "Type a path...".
+void ServerEditScreen::choose_key_file() {
+    std::vector<view::widgets::MenuItem> items;
+    items.push_back({view::ICON_CANCEL, "No key (password)", key_file_.empty() ? "current" : "",
+                     [this]() { set_key_file({}); }});
+    const auto keys = model::find_private_keys(model::user_ssh_dir());
+    for (const auto& path : keys) {
+        const bool passphrase = model::inspect_key_file(path) == model::KeyFileKind::Encrypted;
+        items.push_back({view::ICON_LOCK, model::key_file_name(path),
+                         path == key_file_ ? "current" : passphrase ? "passphrase" : "",
+                         [this, path]() { set_key_file(path); }});
+    }
+    items.push_back({view::ICON_EDIT, "Type a path...", "", [this]() { type_key_path(); }});
+    show_menu(keys.empty() ? "Login key (none in ~/.ssh)" : "Login key", std::move(items));
+}
+
+void ServerEditScreen::type_key_path() {
+    const std::string home = model::home_dir();
+    const std::string initial = key_file_.empty() ? "~/.ssh/" : model::display_path(key_file_, home);
+    ask_text("Path to the private key", false, [this, home](const std::string& input) {
+        const std::string path = model::expand_home(input, home);
+        if (path.empty()) {
+            set_key_file({});
+            return;
+        }
+        if (path.front() != '/') {
+            toast().show("Use a full path, like ~/.ssh/id_ed25519", view::widgets::ToastTone::Error, 3200);
+            return;
+        }
+        switch (model::inspect_key_file(path)) {
+            case model::KeyFileKind::Missing:
+                toast().show("No readable file there", view::widgets::ToastTone::Error, 3200);
+                return;
+            case model::KeyFileKind::NotAKey:
+                toast().show("That isn't a private key file", view::widgets::ToastTone::Error, 3200);
+                return;
+            default:
+                set_key_file(path);
+        }
+    }, initial);
+}
+
+void ServerEditScreen::set_key_file(const std::string& path) {
+    key_file_ = path;
+    refresh_enabled();
 }
 
 void ServerEditScreen::confirm_forget_key() {
@@ -230,6 +303,7 @@ bool ServerEditScreen::field_visible(std::size_t field) const {
         case Guest:
         case Domain:
             return !sftp_;
+        case KeyFile:
         case HostKey:
             return sftp_;
         default:
@@ -260,7 +334,15 @@ void ServerEditScreen::refresh_enabled() {
     if (sftp_) {
         key_saved_ = view_model().has_saved_host_key(server_from_fields());
         lv_label_set_text(fields_[HostKey].input, key_saved_ ? "Saved  \xC2\xB7  Space: forget" : "Not saved yet");
+        const std::string key_text =
+            key_file_.empty() ? "None  \xC2\xB7  Space: choose" : model::display_path(key_file_, model::home_dir());
+        lv_label_set_text(fields_[KeyFile].input, key_text.c_str());
     }
+    // With a key, the password field holds the key's passphrase.
+    const bool key = sftp_ && !key_file_.empty();
+    lv_label_set_text(fields_[Password].label, key ? "Passphrase" : "Password");
+    lv_textarea_set_placeholder_text(fields_[Password].input, key ? "if the key has one" : "");
+    lv_label_set_text(fields_[RememberPassword].label, key ? "Remember passphrase" : "Remember password");
     for (std::size_t i = 0; i < fields_.size(); ++i) {
         if (field_visible(i)) {
             lv_obj_remove_flag(fields_[i].row, LV_OBJ_FLAG_HIDDEN);
@@ -371,6 +453,13 @@ bool ServerEditScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
         }
         return false;
     }
+    if (focused_ == KeyFile) {
+        if (key == ' ' && phase == platform::KeyPhase::Press) {
+            choose_key_file();
+            return true;
+        }
+        return false;
+    }
     if (focused_ == HostKey) {
         if (key == ' ' && phase == platform::KeyPhase::Press) {
             confirm_forget_key();
@@ -411,13 +500,13 @@ void ServerEditScreen::save() {
 view::widgets::HelpContent ServerEditScreen::help() const {
     return {"Server details",
             {
-                {"Tab / Up / Down", "Next / previous field"},
+                {"Tab / Down", "Next field (Up: back)"},
                 {"Type", "Edit the field"},
-                {"Space", "Tick a box; SMB or SFTP; forget key"},
-                {"Enter", "Save"},
-                {"Esc", "Cancel"},
-                {"Host", "Add :port if not 445 (SMB) / 22 (SFTP)"},
-                {"Remember off", "Password asked on connect"},
+                {"Space", "Tick; SMB/SFTP; forget key"},
+                {"Enter / Esc", "Save / cancel"},
+                {"Host", "Add :port if not 445/22"},
+                {"Remember", "Off: asked on connect"},
+                {"Key file", "Space: pick from ~/.ssh"},
             }};
 }
 

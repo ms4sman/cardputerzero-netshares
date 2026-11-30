@@ -22,6 +22,7 @@ inline remote::ConnectParams connect_params(const model::ServerConfig& server, c
     params.password = server.password;
     if (server.is_sftp()) {
         params.host_key = server.accepted_host_key;
+        params.key_file = server.key_file;
     } else {
         params.domain = server.domain;
         params.guest = server.guest;

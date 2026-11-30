@@ -10,7 +10,8 @@ and the device, without pulling the SD card or going through a phone.
 
 - **Servers:** save SMB servers (a NAS, Unraid, TrueNAS, Synology, or a Windows or macOS computer)
   with a login or guest access, and SFTP servers (anything with SSH: a Raspberry Pi, a Linux machine,
-  most NASes) with a password. Passwords can be remembered or asked for each time.
+  most NASes) with a password or an SSH key from `~/.ssh`. Passwords and key passphrases can be
+  remembered or asked for each time.
 - **Browse:** list a server's shares and browse their folders, sorted by name, size or date. An SFTP
   server opens at your home folder, or a folder you choose.
 - **Server keys (SFTP):** the first connection shows the server's key fingerprint to check and trust,
@@ -31,7 +32,6 @@ mounted and it never needs root.
 
 ### Planned
 
-- **SFTP key files**: log in with an SSH key from `~/.ssh` instead of a password
 - **WebDAV**: Nextcloud and similar, plus NAS WebDAV servers
 - **NFS**: through a user-space client, so still no root
 - **FTP / FTPS**
@@ -52,7 +52,8 @@ mounted and it never needs root.
 | `Fn`+`H` | Help for the current screen | Help for the current screen |
 
 In the server form, choose SMB or SFTP on the Type row (`Space`), type into the fields and use `Tab` to
-move between them, `Space` to tick a box, `Enter` to save and `Esc` to cancel.
+move between them, `Space` to tick a box, `Enter` to save and `Esc` to cancel. For an SFTP login key,
+press `Space` on the Key file row and pick one of the keys in `~/.ssh` (or type a path).
 
 ## Install
 
@@ -62,7 +63,7 @@ Saved servers are stored in `~/.config/netshares/servers.conf`, readable only by
 passwords are kept there in plain text, protected by the file permissions; turn off "Remember password"
 on a server to be asked each time instead. Trusted SFTP server keys are kept in
 `~/.config/netshares/known_hosts`; to forget one (after reinstalling a server), edit the server and
-press `Space` on its Key row.
+press `Space` on its Server key row. Key files stay where they are; only their path is saved.
 
 ## Heads up: this is vibe coded
 

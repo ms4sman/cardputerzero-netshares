@@ -13,6 +13,8 @@
  *   --windows 1,4,16        read-ahead depths to try (default: 16)
  *   --runs N                downloads per combination (default: 1)
  *   --mib N                 stop each download after N MiB (default: the whole file)
+ *   --key PATH              log in with this private key; the password is then
+ *                           its passphrase (empty for a key without one)
  *
  * The password comes from NETSHARES_PASSWORD, or from the file named by
  * NETSHARES_PASSWORD_FILE (default ~/.config/netshares-test/sftp-password),
@@ -63,7 +65,7 @@ std::string read_password() {
 int usage(const char* program) {
     std::fprintf(stderr,
                  "usage: %s [--host-key SHA256:...] [--ciphers a,b;c] [--windows 1,4,16] [--runs N]\n"
-                 "          <host[:port]> <user> [path]\n",
+                 "          [--key PATH] <host[:port]> <user> [path]\n",
                  program);
     return 2;
 }
@@ -79,6 +81,7 @@ int main(int argc, char** argv) {
     std::vector<std::size_t> windows{16};
     int runs = 1;
     uint64_t limit = 0;  // bytes; 0 = whole file
+    std::string key_file;
     std::vector<std::string> positional;
 
     for (int i = 1; i < argc; ++i) {
@@ -93,6 +96,8 @@ int main(int argc, char** argv) {
             for (const auto& w : split(argv[++i], ',')) {
                 windows.push_back(static_cast<std::size_t>(std::atoi(w.c_str())));
             }
+        } else if (arg == "--key" && has_value) {
+            key_file = argv[++i];
         } else if (arg == "--mib" && has_value) {
             limit = static_cast<uint64_t>(std::atoll(argv[++i])) * 1024 * 1024;
         } else if (arg == "--runs" && has_value) {
@@ -119,6 +124,7 @@ int main(int argc, char** argv) {
     params.username = positional[1];
     params.password = read_password();
     params.host_key = host_key;
+    params.key_file = key_file;
     const std::string path = positional.size() > 2 ? positional[2] : "";
 
     std::string error;

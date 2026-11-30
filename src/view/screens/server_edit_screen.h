@@ -2,8 +2,9 @@
  * SPDX-License-Identifier: MIT
  *
  * Add or edit a server: SMB or SFTP (the Type row). SFTP servers have a
- * Folder instead of a Share, no guest access or domain, and a Key row that
- * shows whether a host key is saved and can forget it.
+ * Folder instead of a Share, no guest access or domain, a Key file row
+ * (log in with a private key from ~/.ssh instead of a password) and a
+ * Server key row that shows whether the host key is saved and can forget it.
  */
 
 #pragma once
@@ -36,6 +37,7 @@ private:
         Share,
         Guest,
         Username,
+        KeyFile,
         Password,
         RememberPassword,
         Domain,
@@ -56,6 +58,10 @@ private:
     void build_checkbox(lv_obj_t* form, Field field, const char* text, bool checked);
     void build_type_row(lv_obj_t* form, bool sftp);
     void build_key_row(lv_obj_t* form);
+    void build_key_file_row(lv_obj_t* form);
+    void choose_key_file();
+    void set_key_file(const std::string& path);
+    void type_key_path();
     void set_checked(Field field, bool checked);
     void set_sftp(bool sftp);
     bool field_visible(std::size_t field) const;
@@ -72,6 +78,7 @@ private:
     std::size_t focused_{Host};
     bool sftp_{false};
     bool key_saved_{false};       // NetShares has a host key for this host:port
+    std::string key_file_;         // SFTP login key (absolute path), empty = password
     lv_obj_t* type_smb_{nullptr};  // the Type row's two choices
     lv_obj_t* type_sftp_{nullptr};
 };

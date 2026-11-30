@@ -27,6 +27,9 @@ struct ServerConfig {
     std::string password;
     std::string domain;    // SMB only: optional workgroup or domain
     bool guest = false;    // SMB only: connect without credentials
+    // SFTP only: path of a private key to log in with; empty = password login.
+    // The password field then holds the key's passphrase (empty if it has none).
+    std::string key_file;
     bool remember_password = true;  // false: never saved, asked for on connect
 
     // SFTP, this session only (never saved): a host key fingerprint the user
@@ -35,6 +38,7 @@ struct ServerConfig {
 
     std::string display_name() const { return name.empty() ? host : name; }
     bool is_sftp() const { return type == ServerType::Sftp; }
+    bool uses_key() const { return is_sftp() && !key_file.empty(); }
 };
 
 // 445 for SMB, 22 for SFTP.

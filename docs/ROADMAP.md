@@ -81,8 +81,8 @@ Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those l
 
 1. **Servers:** the saved list (empty state: "Press 5 to add one").
 2. **Server edit:** type (SMB or SFTP), name, host (optionally `host:port`), share or (SFTP) folder,
-   guest access (SMB), user, password, remember password, domain (SMB), saved server key (SFTP: Space
-   forgets it).
+   guest access (SMB), user, key file (SFTP: Space picks one from `~/.ssh`), password or passphrase,
+   remember password, domain (SMB), saved server key (SFTP: Space forgets it).
 3. **Shares:** the server's shares, without hidden and system ones (skipped if the server names a share,
    and for SFTP servers).
 4. **Browser:** folders first, type icons, sizes; the upload picker is a mode of this screen, over the
@@ -116,9 +116,10 @@ Guest access is tested against a local Samba server but not yet against Unraid.
 
 ## Later
 
-- SFTP (phases 1–4 done on `dev`; see [SFTP.md](SFTP.md)), then key files for it; WebDAV, NFS (libnfs,
+- SFTP, with key files (done on `dev`, to be released as 1.1; see [SFTP.md](SFTP.md)); WebDAV, NFS (libnfs,
   user space), FTP/FTPS.
-- Settings: remembered sort order and hidden-file choice.
+- Settings page: more settings, such as the remembered sort order and hidden-file choice.
+- A small About page: version, license, source link, credits and third-party notices.
 - Remove stray `.netshares-part` / `.netshares-old` files left on a server when the app is killed mid-upload
   (the device side is cleaned at startup).
 - Server discovery (mDNS / WS-Discovery); last connection result in the server list.

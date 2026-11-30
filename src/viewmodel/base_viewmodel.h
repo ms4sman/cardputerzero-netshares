@@ -66,7 +66,8 @@ public:
     void delete_server(std::size_t index);
 
     // Connecting. `password` replaces the saved one (for servers that don't
-    // remember theirs); empty keeps the saved one.
+    // remember theirs, and SFTP keys whose passphrase isn't saved); empty
+    // keeps the saved one.
     bool needs_password(std::size_t index) const;
     void begin_connect(std::size_t index, const std::string& password = {});
     const model::ServerConfig& active_server() const;

@@ -74,6 +74,9 @@ std::string validate(const ServerConfig& config) {
         if (trimmed(config.username).empty()) {
             return "Enter a username";
         }
+        if (config.key_file.find_first_of("\r\n") != std::string::npos) {
+            return "The key file path can't contain line breaks";
+        }
         return {};
     }
     if (config.share.find_first_of("/\\") != std::string::npos) {

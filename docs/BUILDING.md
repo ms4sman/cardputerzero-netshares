@@ -80,7 +80,8 @@ listens only on `127.0.0.1:2222` and lets only that user in, for SFTP only:
 sudo scripts/test-sftp-setup.sh     # prints NETSHARES_TEST_SFTP_HOST_KEY=SHA256:...
 ```
 
-Run it again after a reboot: it isn't a system service. Then:
+It also makes throwaway login keys in `/srv/netshares-test/keys` for the key-file tests (readable by
+everyone; never use them for anything else). Run it again after a reboot: it isn't a system service. Then:
 
 ```shell
 NETSHARES_TEST_SFTP_HOST=127.0.0.1 NETSHARES_TEST_SFTP_HOST_KEY=SHA256:... \
@@ -94,6 +95,7 @@ To check a real server, or measure its speed, from the command line (it's built 
 NETSHARES_PASSWORD='...' ./build/linux-x86-64/Debug/netshares-sftpcheck --host-key SHA256:... \
   <host[:port]> <user> [folder or file]
 # A file is downloaded (and discarded) to time it; --ciphers, --windows and --mib compare settings.
+# --key ~/.ssh/id_ed25519 logs in with a key; NETSHARES_PASSWORD is then its passphrase (if any).
 ```
 
 Without `--host-key` it stops and prints the server's key. Compare it with the server's own

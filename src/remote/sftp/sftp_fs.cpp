@@ -16,6 +16,10 @@
  * connection with host_key_problem() set, so the UI can ask; once the user
  * trusts it, the next connect() passes it as ConnectParams::host_key and it
  * is saved. A changed key is always refused.
+ *
+ * Logins use the password (also through keyboard-interactive, as PAM asks),
+ * or a private key file (ConnectParams::key_file), with the password as
+ * its passphrase.
  */
 
 #include "error_text.h"
@@ -25,12 +29,15 @@
 #include <libssh/sftp.h>
 
 #include <fcntl.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cctype>
 #include <cstring>
 #include <deque>
+#include <memory>
 #include <mutex>
+#include <type_traits>
 #include <vector>
 
 namespace remote {
@@ -50,6 +57,43 @@ const char* kDefaultCiphers =
 void init_libssh_once() {
     static std::once_flag once;
     std::call_once(once, []() { ssh_init(); });
+}
+
+struct KeyDeleter {
+    void operator()(ssh_key key) const { ssh_key_free(key); }
+};
+using KeyPtr = std::unique_ptr<std::remove_pointer_t<ssh_key>, KeyDeleter>;
+
+// Loads the private key named by params.key_file, decrypting it with
+// params.password (its passphrase) if it has one. The passphrase is never
+// part of an error message.
+bool load_key(const ConnectParams& params, KeyPtr& key, std::string& error) {
+    const std::string& path = params.key_file;
+    const auto slash = path.find_last_of('/');
+    const std::string name = slash == std::string::npos ? path : path.substr(slash + 1);
+    if (::access(path.c_str(), F_OK) != 0) {
+        error = "Key file not found: " + name;
+        return false;
+    }
+    if (::access(path.c_str(), R_OK) != 0) {
+        error = "Can't read the key file " + name;
+        return false;
+    }
+    ssh_key loaded = nullptr;
+    // Without a passphrase (nullptr) and with no prompt callback, libssh
+    // fails on an encrypted key instead of asking on a terminal.
+    const char* passphrase = params.password.empty() ? nullptr : params.password.c_str();
+    const int rc = ssh_pki_import_privkey_file(path.c_str(), passphrase, nullptr, nullptr, &loaded);
+    if (rc != SSH_OK || !loaded) {
+        if (loaded) {
+            ssh_key_free(loaded);
+        }
+        error = params.password.empty() ? "The key " + name + " needs its passphrase (or isn't a private key)"
+                                        : "Wrong passphrase for the key " + name;
+        return false;
+    }
+    key.reset(loaded);
+    return true;
 }
 
 Entry entry_from(const char* name, const sftp_attributes_struct& attributes) {
@@ -369,12 +413,19 @@ public:
             return false;
         }
 
+        // Load the key first: a missing file or wrong passphrase needs no
+        // network to find out.
+        KeyPtr key;
+        if (!params.key_file.empty() && !load_key(params, key, error)) {
+            disconnect();
+            return false;
+        }
         if (ssh_connect(session_) != SSH_OK) {
             error = describe_ssh_error(ssh_get_error(session_), host_);
             disconnect();
             return false;
         }
-        if (!check_host_key(params, error) || !authenticate(params, error) || !start_sftp(params, error)) {
+        if (!check_host_key(params, error) || !authenticate(params, key, error) || !start_sftp(params, error)) {
             disconnect();
             return false;
         }
@@ -632,7 +683,7 @@ private:
         }
     }
 
-    bool authenticate(const ConnectParams& params, std::string& error) {
+    bool authenticate(const ConnectParams& params, const KeyPtr& key, std::string& error) {
         // Ask which methods the server offers (this also logs in, rarely, if
         // the server needs no authentication at all).
         int rc = ssh_userauth_none(session_, nullptr);
@@ -640,6 +691,26 @@ private:
             return true;
         }
         const int methods = ssh_userauth_list(session_, nullptr);
+        if (key) {
+            // A key login doesn't fall back to the password: with a key, the
+            // password field holds the key's passphrase.
+            if (!(methods & SSH_AUTH_METHOD_PUBLICKEY)) {
+                error = "The server doesn't accept keys (it needs a password)";
+                return false;
+            }
+            rc = ssh_userauth_publickey(session_, nullptr, key.get());
+            if (rc == SSH_AUTH_SUCCESS) {
+                return true;
+            }
+            if (rc == SSH_AUTH_ERROR) {
+                error = describe_ssh_error(ssh_get_error(session_), host_);
+            } else if (rc == SSH_AUTH_PARTIAL) {
+                error = "The server wants a second login step, which isn't supported";
+            } else {
+                error = "The server didn't accept this key for " + params.username;
+            }
+            return false;
+        }
         if (methods & SSH_AUTH_METHOD_PASSWORD) {
             rc = ssh_userauth_password(session_, nullptr, params.password.c_str());
             if (rc == SSH_AUTH_SUCCESS) {

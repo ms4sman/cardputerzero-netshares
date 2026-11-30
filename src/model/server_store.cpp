@@ -61,6 +61,7 @@ void set_field(ServerConfig& server, const std::string& key, const std::string& 
     else if (key == "password") server.password = value;
     else if (key == "domain") server.domain = value;
     else if (key == "guest") server.guest = parse_bool(value);
+    else if (key == "key_file") server.key_file = value;
     else if (key == "remember_password") server.remember_password = parse_bool(value);
     // Unknown keys are ignored so newer files still load in older versions.
 }
@@ -83,6 +84,9 @@ std::string serialize_servers(const std::vector<ServerConfig>& servers) {
         out << "guest=" << (server.guest ? "yes" : "no") << '\n';
         out << "username=" << escape(server.username) << '\n';
         out << "domain=" << escape(server.domain) << '\n';
+        if (!server.key_file.empty()) {
+            out << "key_file=" << escape(server.key_file) << '\n';
+        }
         out << "remember_password=" << (server.remember_password ? "yes" : "no") << '\n';
         if (server.remember_password && !server.guest) {
             out << "password=" << escape(server.password) << '\n';

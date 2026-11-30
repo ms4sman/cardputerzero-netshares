@@ -5,6 +5,7 @@
 #include "servers_screen.h"
 
 #include "keys.h"
+#include "ssh_keys.h"
 #include "theme.h"
 #include "toast.h"
 #include "ui_const.h"
@@ -118,7 +119,10 @@ void ServersScreen::connect_selected() {
         return;
     }
     const auto& server = view_model().servers()[index];
-    ask_text("Password for " + server.username + " on " + server.display_name(), true,
+    const std::string prompt = server.uses_key()
+                                   ? "Passphrase for the key " + model::key_file_name(server.key_file)
+                                   : "Password for " + server.username + " on " + server.display_name();
+    ask_text(prompt, true,
              [this, index](const std::string& password) { view_model().begin_connect(index, password); });
 }
 

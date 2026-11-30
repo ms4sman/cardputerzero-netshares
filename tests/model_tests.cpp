@@ -9,6 +9,7 @@
 #include "server_config.h"
 #include "server_store.h"
 #include "settings.h"
+#include "ssh_keys.h"
 
 #include <cstdio>
 #include <filesystem>
@@ -199,6 +200,107 @@ void test_sftp_servers() {
     CHECK(!model::validate(smb_path).empty());  // SMB shares stay plain names
 }
 
+// An OpenSSH-format private key with this cipher ("none": no passphrase).
+// Only the start matters to inspect_key_file(); the rest is filler.
+std::string openssh_key_text(const std::string& cipher) {
+    std::string data("openssh-key-v1\0", 15);
+    const auto add_string = [&data](const std::string& value) {
+        const auto size = static_cast<uint32_t>(value.size());
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            data += static_cast<char>((size >> shift) & 0xFF);
+        }
+        data += value;
+    };
+    add_string(cipher);
+    add_string(cipher == "none" ? "none" : "bcrypt");
+    data += std::string(40, 'x');
+    static const char* digits = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    std::string base64;
+    for (std::size_t i = 0; i < data.size(); i += 3) {
+        uint32_t chunk = static_cast<unsigned char>(data[i]) << 16;
+        if (i + 1 < data.size()) chunk |= static_cast<unsigned char>(data[i + 1]) << 8;
+        if (i + 2 < data.size()) chunk |= static_cast<unsigned char>(data[i + 2]);
+        base64 += digits[(chunk >> 18) & 63];
+        base64 += digits[(chunk >> 12) & 63];
+        base64 += i + 1 < data.size() ? digits[(chunk >> 6) & 63] : '=';
+        base64 += i + 2 < data.size() ? digits[chunk & 63] : '=';
+    }
+    std::string text = "-----BEGIN OPENSSH PRIVATE KEY-----\n";
+    for (std::size_t i = 0; i < base64.size(); i += 70) {
+        text += base64.substr(i, 70) + "\n";  // wrapped, as ssh-keygen does
+    }
+    return text + "-----END OPENSSH PRIVATE KEY-----\n";
+}
+
+void test_ssh_keys() {
+    using model::KeyFileKind;
+    using model::key_kind_from_text;
+    CHECK(key_kind_from_text(openssh_key_text("none")) == KeyFileKind::Plain);
+    CHECK(key_kind_from_text(openssh_key_text("aes256-ctr")) == KeyFileKind::Encrypted);
+    CHECK(key_kind_from_text("-----BEGIN OPENSSH PRIVATE KEY-----\nAAAA\n-----END OPENSSH PRIVATE KEY-----\n") ==
+          KeyFileKind::NotAKey);
+    CHECK(key_kind_from_text("-----BEGIN RSA PRIVATE KEY-----\nMIIEow\n") == KeyFileKind::Plain);
+    CHECK(key_kind_from_text("-----BEGIN RSA PRIVATE KEY-----\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-128-CBC,00\n") ==
+          KeyFileKind::Encrypted);
+    CHECK(key_kind_from_text("-----BEGIN EC PRIVATE KEY-----\n") == KeyFileKind::Plain);
+    CHECK(key_kind_from_text("-----BEGIN PRIVATE KEY-----\n") == KeyFileKind::Plain);
+    CHECK(key_kind_from_text("-----BEGIN ENCRYPTED PRIVATE KEY-----\n") == KeyFileKind::Encrypted);
+    CHECK(key_kind_from_text("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 me@pc\n") == KeyFileKind::NotAKey);
+    CHECK(key_kind_from_text("-----BEGIN PUBLIC KEY-----\n") == KeyFileKind::NotAKey);
+    CHECK(key_kind_from_text("Host *\n  User me\n") == KeyFileKind::NotAKey);
+
+    // The picker's list: private keys only, sorted, with or without a .pub.
+    const auto dir = std::filesystem::temp_directory_path() / "netshares-ssh-keys-test";
+    std::filesystem::remove_all(dir);
+    std::filesystem::create_directories(dir / "subdir");
+    const auto write = [&dir](const char* name, const std::string& text) {
+        std::ofstream(dir / name, std::ios::binary) << text;
+    };
+    write("id_ed25519", openssh_key_text("none"));
+    write("id_ed25519.pub", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5 me@pc\n");
+    write("backup_key", openssh_key_text("aes256-ctr"));
+    write("known_hosts", "tower ssh-ed25519 AAAA\n");
+    write("config", "Host *\n");
+    write("authorized_keys", "ssh-ed25519 AAAA me@pc\n");
+    const auto keys = model::find_private_keys(dir.string());
+    CHECK(keys.size() == 2);
+    CHECK(keys.size() == 2 && model::key_file_name(keys[0]) == "backup_key" &&
+          model::key_file_name(keys[1]) == "id_ed25519");
+    CHECK(keys.size() == 2 && keys[1] == (dir / "id_ed25519").string());
+    CHECK(model::inspect_key_file((dir / "id_ed25519").string()) == KeyFileKind::Plain);
+    CHECK(model::inspect_key_file((dir / "backup_key").string()) == KeyFileKind::Encrypted);
+    CHECK(model::inspect_key_file((dir / "id_ed25519.pub").string()) == KeyFileKind::NotAKey);
+    CHECK(model::inspect_key_file((dir / "subdir").string()) == KeyFileKind::NotAKey);
+    CHECK(model::inspect_key_file((dir / "missing").string()) == KeyFileKind::Missing);
+    CHECK(model::inspect_key_file("") == KeyFileKind::Missing);
+    CHECK(model::find_private_keys((dir / "missing").string()).empty());
+    std::filesystem::remove_all(dir);
+
+    CHECK(model::key_file_name("/home/pi/.ssh/id_rsa") == "id_rsa");
+    CHECK(model::expand_home("~/.ssh/id_rsa", "/home/pi") == "/home/pi/.ssh/id_rsa");
+    CHECK(model::expand_home("~", "/home/pi") == "/home/pi");
+    CHECK(model::expand_home("/etc/key", "/home/pi") == "/etc/key");
+    CHECK(model::expand_home("~other/key", "/home/pi") == "~other/key");
+
+    // Saved with the server (SFTP only); no line when there's no key.
+    model::ServerConfig server = valid_server();
+    server.type = model::ServerType::Sftp;
+    server.key_file = "/home/pi/.ssh/id_ed25519";
+    CHECK(server.uses_key());
+    const auto text = model::serialize_servers({server, valid_server()});
+    CHECK(text.find("key_file=/home/pi/.ssh/id_ed25519\n") != std::string::npos);
+    CHECK(model::serialize_servers({valid_server()}).find("key_file") == std::string::npos);
+    const auto parsed = model::parse_servers(text);
+    CHECK(parsed.size() == 2 && parsed[0].key_file == server.key_file && parsed[1].key_file.empty());
+    CHECK(model::validate(server).empty());
+    auto broken = server;
+    broken.key_file = "/home/pi/key\nhost=evil";
+    CHECK(!model::validate(broken).empty());
+    auto smb = server;
+    smb.type = model::ServerType::Smb;
+    CHECK(!smb.uses_key());
+}
+
 void test_known_hosts() {
     CHECK(model::known_host_name("Tower", 22) == "tower");
     CHECK(model::known_host_name("10.0.0.5", 2222) == "[10.0.0.5]:2222");
@@ -313,6 +415,7 @@ int main() {
     test_parse_tolerates_junk();
     test_file_save_and_load();
     test_sftp_servers();
+    test_ssh_keys();
     test_known_hosts();
     test_settings_round_trip();
     test_display_path();

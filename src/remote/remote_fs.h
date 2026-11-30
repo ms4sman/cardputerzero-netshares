@@ -34,6 +34,9 @@ struct ConnectParams {
     std::string username;
     std::string password;
     std::string domain;     // SMB only
+    // SFTP: a private key file to log in with; `password` is then its
+    // passphrase (empty if none). Empty: log in with the password.
+    std::string key_file;
     bool guest = false;     // SMB only
     // SFTP: a host key the user has just chosen to trust, as "SHA256:<base64>".
     // If the server's key is unknown and matches it, it's saved as trusted
@@ -44,7 +47,7 @@ struct ConnectParams {
     bool operator==(const ConnectParams& other) const {
         return protocol == other.protocol && host == other.host && port == other.port && share == other.share &&
                username == other.username && password == other.password && domain == other.domain &&
-               guest == other.guest;
+               key_file == other.key_file && guest == other.guest;
     }
     bool operator!=(const ConnectParams& other) const { return !(*this == other); }
 };

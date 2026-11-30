@@ -7,6 +7,7 @@
 #include "server_store.h"
 #include "known_hosts.h"
 #include "settings.h"
+#include "ssh_keys.h"
 
 #include <utility>
 
@@ -183,6 +184,8 @@ std::string BaseViewModel::save_server(const model::ServerConfig& server) {
     if (cleaned.is_sftp()) {  // SMB-only settings
         cleaned.guest = false;
         cleaned.domain.clear();
+    } else {  // SFTP-only
+        cleaned.key_file.clear();
     }
     cleaned.accepted_host_key.clear();
 
@@ -207,7 +210,16 @@ bool BaseViewModel::needs_password(std::size_t index) const {
         return false;
     }
     const auto& server = model_.servers()[index];
-    return !server.guest && !server.remember_password;
+    if (server.guest) {
+        return false;
+    }
+    if (server.uses_key()) {
+        // Only a key with a passphrase needs one, and only if none is saved.
+        // (Reads a small file in ~/.ssh: fine on the UI thread.)
+        return model::inspect_key_file(server.key_file) == model::KeyFileKind::Encrypted &&
+               (!server.remember_password || server.password.empty());
+    }
+    return !server.remember_password;
 }
 
 void BaseViewModel::begin_connect(std::size_t index, const std::string& password) {

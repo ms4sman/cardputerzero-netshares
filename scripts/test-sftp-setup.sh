@@ -7,6 +7,8 @@
 #   sudo scripts/test-sftp-setup.sh
 #
 # The password (nstest-pass) is a dummy for local testing only. Never reuse it.
+# So are the login keys it makes in /srv/netshares-test/keys (readable by
+# everyone, so the tests can use them; one has the passphrase nstest-key-pass).
 # The script prints the server's host key; pass it to the tests:
 #
 #   NETSHARES_TEST_SFTP_HOST=localhost NETSHARES_TEST_SFTP_HOST_KEY=SHA256:... ctest ...
@@ -35,6 +37,21 @@ ln -sfn Movies "$ROOT/files/movies-link"
 chown -h nstest:nstest "$ROOT/files/movies-link"
 
 ssh-keygen -A >/dev/null  # host keys, if the package didn't make them
+
+# Throwaway login keys for the key-file tests: without a passphrase, with
+# one, in the older PEM format, and one the server doesn't accept.
+KEYS=$ROOT/keys
+mkdir -p "$KEYS"
+[ -f "$KEYS/id_ed25519" ] || ssh-keygen -q -t ed25519 -N '' -C netshares-test -f "$KEYS/id_ed25519"
+[ -f "$KEYS/id_ed25519_pass" ] ||
+    ssh-keygen -q -t ed25519 -N 'nstest-key-pass' -C netshares-test-pass -f "$KEYS/id_ed25519_pass"
+[ -f "$KEYS/id_rsa_pem" ] || ssh-keygen -q -t rsa -b 2048 -m PEM -N '' -C netshares-test-pem -f "$KEYS/id_rsa_pem"
+[ -f "$KEYS/id_other" ] || ssh-keygen -q -t ed25519 -N '' -C netshares-test-other -f "$KEYS/id_other"
+cat "$KEYS/id_ed25519.pub" "$KEYS/id_ed25519_pass.pub" "$KEYS/id_rsa_pem.pub" > "$KEYS/authorized_keys"
+chown -R root:root "$KEYS"
+chmod 755 "$KEYS"
+chmod 644 "$KEYS"/*
+
 mkdir -p /run/sshd
 
 cat > "$CONFIG" <<EOF
@@ -47,7 +64,8 @@ AllowUsers nstest
 PermitRootLogin no
 PasswordAuthentication yes
 KbdInteractiveAuthentication no
-PubkeyAuthentication no
+PubkeyAuthentication yes
+AuthorizedKeysFile $KEYS/authorized_keys
 UsePAM no
 Subsystem sftp internal-sftp
 ForceCommand internal-sftp
