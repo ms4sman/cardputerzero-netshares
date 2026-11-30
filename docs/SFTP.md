@@ -37,7 +37,7 @@ Cross builds fetch the arm64 `libssh-4` and `libssh-dev` packages from Debian wi
 
 | Field | SMB | SFTP |
 | --- | --- | --- |
-| `protocol` | `smb` (default, so existing `servers.conf` files load unchanged) | `sftp` |
+| `type` | `smb` (default, so existing `servers.conf` files load unchanged) | `sftp` |
 | `host` | `host` or `host:port` (445) | `host` or `host:port` (22) |
 | `share` | share name, optional | shown as **Folder**: where browsing starts, optional (empty = the user's home folder) |
 | `username` | | required |
@@ -117,10 +117,10 @@ shown in errors (the project's existing rule).
 
 ## Testing
 
-- Unit tests: config parsing with and without `protocol`, port defaults, validation, SFTP name rules,
+- Unit tests: config parsing with and without `type`, port defaults, validation, SFTP name rules,
   error text, known-hosts decisions (unknown / matches / changed) on fixtures.
 - Live tests, like the SMB ones: `scripts/test-sftp-setup.sh` starts an OpenSSH server on
-  `localhost:2222` with a test user (password and key), and `NETSHARES_TEST_SFTP_HOST=localhost`
+  `127.0.0.1:2222` with a password-only test user, and `NETSHARES_TEST_SFTP_HOST=127.0.0.1`
   runs the download, upload, rename and delete engines against it. CI runs the same in its container.
 - `netshares-sftpcheck`, like `netshares-smbcheck`, for checking a real server from the command line.
 - On the device, against at least one real SSH server (the Unraid box, a Pi) before release.

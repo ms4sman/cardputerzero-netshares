@@ -890,7 +890,7 @@ view::widgets::HelpContent BrowserScreen::help() const {
                 {"4 / 5", "Download / upload here"},
                 {"6", "New folder"},
                 {"7 / 8", "Rename / delete"},
-                {"Esc / Z", "Up a folder (or to shares)"},
+                {"Esc / Z", "Up a folder, then back"},
                 {"Tab", "Sort, hidden files, details"},
                 {"R", "Refresh"},
             }};

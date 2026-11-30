@@ -27,13 +27,15 @@ src/
   remote/        LVGL-free, unit-tested
     remote_fs.h    RemoteFs interface (list, stat, read, write, mkdir, rename, delete, free space)
     smb/           libsmb2 backend (and its workarounds for libsmb2 6.2)
+    sftp/          libssh backend (host-key checks, pipelined transfers)
+    routing_fs.*   sends each call to the SMB or SFTP backend
     worker.*       background thread for every network call; results posted back to the UI thread
     download.*     plan + run downloads (temp-file-then-rename, conflicts, progress, cancel)
     upload.*       plan + run uploads (same, plus a safe replace on the server)
     file_ops.*     new folder, rename, recursive delete
     listing.*      sorting, hidden files, sizes/dates, names and paths
-    error_text.*   SMB status codes and socket errors as short messages
-  model/         servers and their storage, browsing state (no LVGL types)
+    error_text.*   SMB, SSH and SFTP errors as short messages
+  model/         servers and their storage, settings, known SSH hosts (no LVGL types)
   viewmodel/     UI actions and LVGL subjects
   view/          screens and widgets
   platform/      keyboard input (software key repeat), display, screenshot
@@ -47,7 +49,7 @@ Rules:
 - **Transfers write to a temporary name (`.netshares-part`) and rename on success**, so a cancelled or
   interrupted transfer never leaves a truncated file under the real name. Replacing a file on the server
   never risks losing both copies.
-- The UI knows only `RemoteFs`, never libsmb2.
+- The UI knows only `RemoteFs`, never libsmb2 or libssh.
 
 ## UI and keys
 

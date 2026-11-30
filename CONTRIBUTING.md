@@ -25,7 +25,7 @@ Thanks for helping. Issues and pull requests are welcome.
 ## Code style
 
 - C++17, following the existing Template structure (model / viewmodel / view / platform).
-- Model code has no LVGL types; the UI doesn't call libsmb2 directly (it goes through `RemoteFs`).
+- Model code has no LVGL types; the UI doesn't call libsmb2 or libssh directly (it goes through `RemoteFs`).
 - Keep functions small and names descriptive; comment the why, not the what.
 
 ## Pull requests
