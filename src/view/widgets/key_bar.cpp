@@ -72,6 +72,7 @@ void KeyBar::set_actions(const std::vector<KeyAction>& actions) {
     }
     const auto colors = palette(view_model_.is_dark_mode());
     lv_obj_add_flag(hint_row_, LV_OBJ_FLAG_HIDDEN);
+    live_keys_.clear();
 
     for (std::size_t i = 0; i < slots_.size(); ++i) {
         const char key = static_cast<char>('4' + i);
@@ -88,11 +89,18 @@ void KeyBar::set_actions(const std::vector<KeyAction>& actions) {
             lv_obj_add_flag(slot.indicator, LV_OBJ_FLAG_HIDDEN);
             continue;
         }
+        if (action->enabled) {
+            live_keys_ += key;
+        }
         lv_label_set_text(slot.icon, action->icon);
         lv_obj_set_style_text_color(slot.icon, action->enabled ? colors.text : colors.border, 0);
         lv_obj_remove_flag(slot.icon, LV_OBJ_FLAG_HIDDEN);
         lv_obj_remove_flag(slot.indicator, LV_OBJ_FLAG_HIDDEN);
     }
+}
+
+bool KeyBar::offers(uint32_t key) const {
+    return key >= '4' && key <= '8' && live_keys_.find(static_cast<char>(key)) != std::string::npos;
 }
 
 void KeyBar::set_hints(const std::vector<KeyHint>& hints) {
@@ -103,6 +111,13 @@ void KeyBar::set_hints(const std::vector<KeyHint>& hints) {
     for (auto& slot : slots_) {
         lv_obj_add_flag(slot.icon, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(slot.indicator, LV_OBJ_FLAG_HIDDEN);
+    }
+
+    live_keys_.clear();
+    for (const auto& hint : hints) {
+        if (hint.key.size() == 1 && hint.key[0] >= '4' && hint.key[0] <= '8') {
+            live_keys_ += hint.key;
+        }
     }
 
     lv_obj_clean(hint_row_);

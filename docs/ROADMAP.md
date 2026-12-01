@@ -71,11 +71,19 @@ DejaVu Sans Mono for sizes, at least 12 px (store guideline).
 | Everywhere | `Esc` back / cancel (on the server list, hold to exit). `Fn`+`H` help for the current screen. |
 | Lists | `F`/`X` or Up/Down move (hold to scroll), `Z`/`C` or Left/Right, PgUp/PgDn page, `Enter` open |
 | Server list | `4` connect, `5` add, `6` edit, `8` delete, `Tab` settings |
-| Share browser | `4` download, `5` upload here, `6` new folder, `7` rename, `8` delete. `Space` marks several items for `4`, `5` (in the picker) and `8`; `Esc` clears marks first. `Tab`: details, sort, show hidden, select all, refresh |
+| Share browser | `4` download, `5` upload here, `6` new folder, `7` rename, `8` delete. `Space` marks several items for `4`, `5` (in the picker) and `8`; `Esc` clears marks first. `Tab`: download to..., details, sort, show hidden, select all, refresh |
+| Download folder picker | Folders on the device only. `Enter` open, `5` save here, `6` new folder, `Esc` up / cancel at the top. Opens from "Download to..." or `Tab` in the download dialog (or "Save somewhere else" when files already exist); starts in the download folder |
 | Upload picker | `5` (or `Enter` on a file) upload, `Enter` open folder, `Esc` up / back to the share |
 | Forms | Letters type. A hint bar at the bottom: `Tab` next field, `Enter` save, `Esc` cancel. `Space` ticks a box |
 
 Because `F`/`X`/`Z`/`C` are arrows in lists, list shortcuts must not use those letters.
+
+**Sounds:** none of our own (no audio permission or library). On Gh0st, which gives each app a socket
+to its shell (`GH0ST_SHELL_FD`), we ask the shell for its system sounds: `move` when a list's or form's
+selection moves, `select` for `Enter`, a live key-bar key, `Space` and `Tab`'s menu, `back` for `Esc`,
+`notice` when a transfer finishes and `error` when one fails or a folder won't open. Only while Gh0st's
+System sounds switch (`gh0st.sounds` in `~/.config/cardputerzero/config.json`) is on. Typing makes none.
+See `src/platform/system_sounds.h`.
 
 ## Screens
 

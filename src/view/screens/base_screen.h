@@ -63,6 +63,7 @@ public:
 protected:
     virtual void build_content(lv_obj_t* content) = 0;
     virtual bool handle_key(uint32_t key, platform::KeyPhase phase) = 0;
+    bool route_key(uint32_t key, platform::KeyPhase phase);
 
     viewmodel::BaseViewModel& view_model();
     app::AssetManager& assets();
@@ -74,7 +75,10 @@ protected:
                  const std::string& subject,
                  const std::string& confirm_label,
                  bool destructive,
-                 std::function<void()> on_confirm);
+                 std::function<void()> on_confirm,
+                 const std::string& alternative_detail = {},      // e.g. "To ~/Downloads"
+                 const std::string& alternative_hint = {},        // "Tab: change folder"
+                 std::function<void()> on_alternative = nullptr);  // what Tab does
 
     // Like confirm(), showing `code` (e.g. a key fingerprint) in monospace.
     // `show_cancel` false: only the confirm button (Esc still closes it).

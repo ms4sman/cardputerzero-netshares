@@ -5,6 +5,7 @@
  * or directly: ./build/<preset>/Debug/netshares_model_tests
  */
 
+#include "gh0st_config.h"
 #include "known_hosts.h"
 #include "server_config.h"
 #include "server_store.h"
@@ -507,6 +508,28 @@ void test_more_settings() {
     std::filesystem::remove_all(dir);
 }
 
+void test_gh0st_sounds() {
+    using model::gh0st_sounds_on;
+    // Gh0st's default: on.
+    CHECK(gh0st_sounds_on(""));
+    CHECK(gh0st_sounds_on("{}"));
+    CHECK(gh0st_sounds_on("not json at all"));
+    // Nested, as Gh0st writes it, among the stock apps' keys.
+    CHECK(!gh0st_sounds_on(R"({"brightness": 80, "camera": {"resolution": {"width": 1280}},
+                              "gh0st": {"palette": "dusk", "sounds": false}, "name": "café \"zero\""})"));
+    CHECK(gh0st_sounds_on(R"({"gh0st": {"sounds": true}})"));
+    // Flat dotted keys, and the other spellings Gh0st accepts.
+    CHECK(!gh0st_sounds_on(R"({"gh0st.sounds": false})"));
+    CHECK(!gh0st_sounds_on(R"({"gh0st": {"sounds": 0}})"));
+    CHECK(!gh0st_sounds_on(R"({"gh0st": {"sounds": "off"}})"));
+    CHECK(gh0st_sounds_on(R"({"gh0st": {"sounds": "on"}})"));
+    // Arrays and a byte order mark don't throw it off; other apps' "sounds" don't count.
+    CHECK(!gh0st_sounds_on("\xEF\xBB\xBF{\"list\": [1, {\"a\": [true]}, \"x\"], \"gh0st\": {\"sounds\": false}}"));
+    CHECK(gh0st_sounds_on(R"({"prefs": {"sounds": false}})"));
+    // A broken file counts as empty (on), as Gh0st reads it.
+    CHECK(gh0st_sounds_on(R"({"gh0st": {"sounds": false})"));
+}
+
 int main() {
     test_split_host_port();
     test_validate();
@@ -522,6 +545,7 @@ int main() {
     test_resolve_download_dir();
     test_settings_save_and_load();
     test_more_settings();
+    test_gh0st_sounds();
 
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

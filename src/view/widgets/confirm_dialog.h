@@ -43,10 +43,16 @@ public:
                    bool destructive,
                    std::function<void()> on_confirm,
                    bool show_cancel = true);
+    // After show(): a third choice on Tab. `detail` (may be empty, e.g. "To
+    // ~/Downloads") and `hint` ("Tab: change folder") each get a line under the
+    // subject. show() clears it.
+    void set_alternative(const std::string& detail, const std::string& hint, std::function<void()> on_tab);
+
     void hide();
     bool visible() const;
 
-    // While visible the dialog takes every key: Enter confirms, Esc cancels.
+    // While visible the dialog takes every key: Enter confirms, Esc cancels,
+    // Tab takes the alternative if there is one.
     bool handle_key(uint32_t key);
 
 private:
@@ -55,10 +61,13 @@ private:
     lv_obj_t* prompt_{nullptr};
     lv_obj_t* subject_{nullptr};
     lv_obj_t* code_{nullptr};
+    lv_obj_t* alternative_detail_{nullptr};
+    lv_obj_t* alternative_{nullptr};
     lv_obj_t* cancel_button_{nullptr};
     lv_obj_t* confirm_button_{nullptr};
     lv_obj_t* confirm_label_{nullptr};
     std::function<void()> on_confirm_;
+    std::function<void()> on_alternative_;
 };
 
 } // namespace view::widgets

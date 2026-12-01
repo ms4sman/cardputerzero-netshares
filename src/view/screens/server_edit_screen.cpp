@@ -7,6 +7,7 @@
 #include "asset_manager.h"
 #include "settings.h"
 #include "ssh_keys.h"
+#include "system_sounds.h"
 #include "theme.h"
 #include "toast.h"
 #include "ui_const.h"
@@ -396,6 +397,9 @@ void ServerEditScreen::move_focus(int direction) {
     for (std::size_t step = 0; step < FieldCount; ++step) {
         next = (next + FieldCount + static_cast<std::size_t>(direction)) % FieldCount;
         if (field_enabled(next)) {
+            if (next != focused_) {
+                platform::play_sound(platform::Sound::Move);
+            }
             focus(next);
             return;
         }
@@ -468,12 +472,14 @@ bool ServerEditScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
             const int count = static_cast<int>(type_labels_.size());
             const int step = platform::is_left(key, false) ? count - 1 : 1;
             set_type(static_cast<model::ServerType>((static_cast<int>(type_) + step) % count));
+            platform::play_sound(platform::Sound::Select);
             return true;
         }
         return false;
     }
     if (focused_ == KeyFile) {
         if (key == ' ' && phase == platform::KeyPhase::Press) {
+            platform::play_sound(platform::Sound::Select);
             choose_key_file();
             return true;
         }
@@ -481,6 +487,7 @@ bool ServerEditScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
     }
     if (focused_ == HostKey) {
         if (key == ' ' && phase == platform::KeyPhase::Press) {
+            platform::play_sound(platform::Sound::Select);
             confirm_forget_key();
             return true;
         }
@@ -488,6 +495,7 @@ bool ServerEditScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
     }
     if (widgets.checkbox) {
         if (key == ' ' && phase == platform::KeyPhase::Press) {
+            platform::play_sound(platform::Sound::Select);
             set_checked(static_cast<Field>(focused_), !widgets.checked);
             refresh_enabled();
             if (focused_ == Https && !widgets.checked) {

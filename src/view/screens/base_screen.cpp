@@ -6,6 +6,7 @@
 
 #include "asset_manager.h"
 #include "bindings.h"
+#include "system_sounds.h"
 #include "theme.h"
 #include "toast.h"
 
@@ -65,6 +66,24 @@ lv_obj_t* BaseScreen::root() const {
 }
 
 bool BaseScreen::dispatch_key(uint32_t key, platform::KeyPhase phase) {
+    // Gh0st's feedback sounds for the keys every screen shares (list moves
+    // tick in ListView; Space and form rows in their screens). Decided before
+    // the key acts, while the key bar still shows what it does.
+    if (phase == platform::KeyPhase::Press) {
+        const bool overlay = (prompt_ && prompt_->visible()) || (dialog_ && dialog_->visible()) ||
+                             (menu_ && menu_->visible());
+        if (key == LV_KEY_ENTER) {
+            platform::play_sound(platform::Sound::Select);
+        } else if (key == LV_KEY_ESC && (overlay || !is_home())) {
+            platform::play_sound(platform::Sound::Back);
+        } else if (!overlay && key_bar_ && key_bar_->offers(key)) {
+            platform::play_sound(platform::Sound::Select);
+        }
+    }
+    return route_key(key, phase);
+}
+
+bool BaseScreen::route_key(uint32_t key, platform::KeyPhase phase) {
     if (prompt_ && prompt_->visible()) {
         if (phase != platform::KeyPhase::LongPress) {
             prompt_->handle_key(key);
@@ -95,9 +114,15 @@ void BaseScreen::confirm(const std::string& prompt,
                          const std::string& subject,
                          const std::string& confirm_label,
                          bool destructive,
-                         std::function<void()> on_confirm) {
+                         std::function<void()> on_confirm,
+                         const std::string& alternative_detail,
+                         const std::string& alternative_hint,
+                         std::function<void()> on_alternative) {
     context_.toast.hide();
     dialog_->show(prompt, subject, confirm_label, destructive, std::move(on_confirm));
+    if (on_alternative) {
+        dialog_->set_alternative(alternative_detail, alternative_hint, std::move(on_alternative));
+    }
 }
 
 void BaseScreen::confirm_code(const std::string& prompt,

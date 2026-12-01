@@ -4,8 +4,9 @@
  * File browser inside a share. Navigates folders in place: Enter opens a
  * folder, Esc goes up a level, and at the top returns to the share list.
  *
- * Downloads (4) save to the download folder (Tab on the server list changes
- * it). Uploads (5) switch the list to a picker over the device's home folder;
+ * it). For one download, "Download to..." (Tab), or Tab in the download
+ * dialog, switches the list to a folder picker on the device instead.
+ * Uploads (5) switch the list to a picker over the device's home folder;
  * the chosen file or folder is uploaded into the remote folder the picker was opened from.
  */
 
@@ -80,6 +81,12 @@ private:
     void leave_picker(const std::string& select_remote = {});
     std::string local_dir() const;
 
+    // Download folder picker: the same local list, folders only, for one
+    // download of `selection` (5 saves there).
+    void choose_download_folder(std::vector<remote::Entry> selection);
+    void leave_folder_picker(bool download_here);
+    void new_local_folder();
+
     // Transfers.
     using TransferJob = std::function<remote::TransferResult(remote::RemoteFs&, remote::TransferProgress&)>;
     using PrepareJob = std::function<bool(remote::RemoteFs&, const std::atomic<bool>& cancel, std::string& error)>;
@@ -92,10 +99,12 @@ private:
     void delete_selected();
     void delete_marked();
     void ask_conflicts(std::size_t conflicts, std::size_t files, const std::string& question, const std::string& name,
-                       const std::string& verb, std::function<void(remote::ConflictPolicy)> go);
+                       const std::string& verb, std::function<void(remote::ConflictPolicy)> go,
+                       std::function<void()> elsewhere = nullptr);  // offered too, if set
     void run_transfer(const std::string& title, TransferJob job,
                       std::function<void(const remote::TransferResult&)> on_done);
-    void start_download();
+    void start_download();  // the cursor item or the marked ones, to the download folder
+    void download_to(std::vector<remote::Entry> selection, const std::string& dest);
     void start_upload();
     void cancel_transfer();
     void update_transfer_panel();
@@ -115,6 +124,9 @@ private:
     std::vector<std::string> local_path_;     // local folders below the home folder
     std::string picker_root_;  // where the upload picker opened (Settings), absolute
     std::string remote_selection_;            // restored when leaving the picker
+    bool choosing_folder_{false};             // the picker is choosing a download folder
+    std::vector<remote::Entry> folder_for_;   // ...for these remote items
+    std::set<std::string> saved_marks_;       // the remote marks, back when it closes
 
     Busy busy_{Busy::None};
     std::string transfer_title_;

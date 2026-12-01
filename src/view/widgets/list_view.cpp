@@ -7,6 +7,7 @@
 #include "asset_manager.h"
 #include "base_viewmodel.h"
 #include "keys.h"
+#include "system_sounds.h"
 #include "theme.h"
 #include "ui_const.h"
 
@@ -191,6 +192,15 @@ void ListView::set_selected(std::size_t index) {
 }
 
 bool ListView::handle_key(uint32_t key) {
+    const std::size_t before = selected_;
+    const bool used = move_for_key(key);
+    if (used && selected_ != before) {
+        platform::play_sound(platform::Sound::Move);
+    }
+    return used;
+}
+
+bool ListView::move_for_key(uint32_t key) {
     if (platform::is_up(key, false)) {
         if (!items_.empty()) {
             // Wrap from the top to the bottom, like the Files app.

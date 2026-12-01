@@ -24,7 +24,9 @@ through a phone.
   it later changes, NetShares refuses to connect. Plain HTTP works too, with a warning that the
   password then crosses the network unencrypted.
 - **Download** files and whole folders to `~/Downloads/NetShares` on the CardputerZero, or to another
-  folder you choose (Tab on the server list).
+  folder you choose (Tab on the server list). To save one download somewhere else, press `Tab` in the
+  download dialog, or choose "Download to..." from the `Tab` menu: pick a folder on the CardputerZero
+  (`6` makes a new one) and press `5` to save there.
 - **Upload** files and folders from the CardputerZero into the folder you're browsing. The picker
   opens in your home folder, or a folder you choose.
 - **Manage:** create folders, rename, and delete files and folders on the share.
@@ -41,6 +43,10 @@ through a phone.
   already exist, and forgetting all saved passwords or server keys. The browser remembers your sort
   order and hidden-files choice. **About** (at the bottom of Settings) shows the version, the licenses
   and a QR code for this repository.
+- **Sounds on Gh0st:** on the [Gh0st](https://github.com/therezor/CardPuterZeroOS) community OS,
+  soft ticks as you move and choose, and a chime when a transfer finishes, played by Gh0st itself, so
+  they follow its System sounds switch, volume and mute. The stock OS has no system sounds, so
+  NetShares is silent there.
 
 NetShares speaks SMB 2 and 3 itself (through [libsmb2](https://github.com/sahlberg/libsmb2)), including
 shares that require SMB 3 encryption, SFTP through [libssh](https://www.libssh.org/), and WebDAV through
@@ -65,7 +71,7 @@ shares that require SMB 3 encryption, SFTP through [libssh](https://www.libssh.o
 | `6` | Edit server | New folder |
 | `7` | | Rename |
 | `8` | Delete server | Delete (the marked items, or the one under the cursor) |
-| `Tab` | Settings and About | Sort, hidden files, details, select all, refresh |
+| `Tab` | Settings and About | Download to another folder, details, sort, hidden files, select all, refresh |
 | `Fn`+`H` | Help for the current screen | Help for the current screen |
 
 In the server form, choose SMB, SFTP or WebDAV on the Type row (`Space`), type into the fields and use

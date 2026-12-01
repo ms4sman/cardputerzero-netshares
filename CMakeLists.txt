@@ -432,6 +432,7 @@ target_compile_definitions(${PROJECT_NAME}_platform
 target_link_libraries(${PROJECT_NAME}_platform
     PUBLIC
         lvgl
+        ${PROJECT_NAME}_model  # system_sounds reads Gh0st's config through it
 )
 
 # ====================================================

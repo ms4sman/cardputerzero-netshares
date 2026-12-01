@@ -9,6 +9,7 @@
 #include "file_ops.h"
 #include "listing.h"
 #include "settings.h"
+#include "system_sounds.h"
 #include "theme.h"
 #include "toast.h"
 #include "ui_const.h"
@@ -115,6 +116,10 @@ void BrowserScreen::update_title() {
     const std::string remote_location = location();
     if (!picking_) {
         view_model().set_title((marks + remote_location).c_str());
+        return;
+    }
+    if (choosing_folder_) {
+        view_model().set_title(("Save in " + display_path(local_dir())).c_str());
         return;
     }
     // "~/Downloads → media/Music": where from, and where to.
@@ -316,6 +321,11 @@ void BrowserScreen::show_entries(std::vector<remote::Entry> entries, const std::
 void BrowserScreen::apply_view(const std::string& select_name) {
     entries_ = all_entries_;
     remote::filter_hidden(entries_, view_model().show_hidden());
+    if (choosing_folder_) {
+        entries_.erase(std::remove_if(entries_.begin(), entries_.end(),
+                                      [](const remote::Entry& entry) { return !entry.is_dir; }),
+                       entries_.end());
+    }
     const auto order = view_model().sort_order();
     remote::sort_entries(entries_, sort_key(order));
 
@@ -347,12 +357,17 @@ void BrowserScreen::apply_view(const std::string& select_name) {
     update_title();
 
     const bool all_hidden = entries_.empty() && !all_entries_.empty();
-    list_->set_empty_message("This folder is empty",
-                             all_hidden ? "Only hidden files here (Tab to show them)" : "");
+    if (choosing_folder_) {
+        list_->set_empty_message("No folders here", "5 saves here, 6 makes a new folder");
+    } else {
+        list_->set_empty_message("This folder is empty",
+                                 all_hidden ? "Only hidden files here (Tab to show them)" : "");
+    }
     update_key_bar();
 }
 
 void BrowserScreen::show_error(const std::string& message) {
+    platform::play_sound(platform::Sound::Error);
     state_ = State::Failed;
     all_entries_.clear();
     entries_.clear();
@@ -362,6 +377,15 @@ void BrowserScreen::show_error(const std::string& message) {
 }
 
 void BrowserScreen::update_key_bar() {
+    if (choosing_folder_) {
+        if (state_ == State::Loaded) {
+            key_bar().set_hints(
+                {{"5", "Save here"}, {"6", "New folder"}, {"Esc", local_path_.empty() ? "Cancel" : "Up"}});
+        } else {
+            key_bar().set_hints({{"Esc", "Back"}});
+        }
+        return;
+    }
     if (picking_) {
         if (state_ == State::Loaded && !list_->empty()) {
             key_bar().set_hints({{"5", "Upload"}, {"Enter", "Open"}, {"Esc", "Back"}});
@@ -497,7 +521,8 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
 
     switch (key) {
         case ' ':
-            if (state_ == State::Loaded) {
+            if (state_ == State::Loaded && !list_->empty() && !choosing_folder_) {
+                platform::play_sound(platform::Sound::Select);
                 toggle_mark();
             }
             return true;
@@ -517,6 +542,7 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
             return true;
         case platform::kKeyTab:
             if (state_ == State::Loaded) {
+                platform::play_sound(platform::Sound::Select);
                 show_actions();
             }
             return true;
@@ -532,14 +558,20 @@ bool BrowserScreen::handle_key(uint32_t key, platform::KeyPhase phase) {
             }
             return true;
         case '5':
-            if (picking_) {
+            if (choosing_folder_) {
+                if (state_ == State::Loaded) {
+                    leave_folder_picker(true);
+                }
+            } else if (picking_) {
                 start_upload();
             } else if (state_ == State::Loaded) {
                 enter_picker();
             }
             return true;
         case '6':
-            if (!picking_ && state_ == State::Loaded) {
+            if (choosing_folder_ && state_ == State::Loaded) {
+                new_local_folder();
+            } else if (!picking_ && state_ == State::Loaded) {
                 new_folder();
             }
             return true;
@@ -572,6 +604,8 @@ void BrowserScreen::open_selected() {
             path_.push_back(entry->name);
             load();
         }
+    } else if (choosing_folder_) {
+        return;  // only folders are listed
     } else if (picking_) {
         start_upload();
     } else {
@@ -583,7 +617,11 @@ void BrowserScreen::go_up() {
     marked_.clear();
     if (picking_) {
         if (local_path_.empty()) {
-            leave_picker();
+            if (choosing_folder_) {
+                leave_folder_picker(false);
+            } else {
+                leave_picker();
+            }
             return;
         }
         const std::string left = local_path_.back();
@@ -615,6 +653,75 @@ void BrowserScreen::leave_picker(const std::string& select_remote) {
     load(select_remote.empty() ? remote_selection_ : select_remote);
 }
 
+void BrowserScreen::choose_download_folder(std::vector<remote::Entry> selection) {
+    if (selection.empty()) {
+        return;
+    }
+    folder_for_ = std::move(selection);
+    saved_marks_ = marked_;
+    remote_selection_ = selected_name();
+    marked_.clear();
+    picking_ = true;
+    choosing_folder_ = true;
+    // Open in the usual download folder, below the home folder (or /) so Esc
+    // can climb out of it.
+    const std::filesystem::path dest = std::filesystem::path(download_dir_).lexically_normal();
+    const char* home_env = std::getenv("HOME");
+    const std::filesystem::path home =
+        std::filesystem::path(home_env && *home_env ? home_env : "/").lexically_normal();
+    const auto below_home = dest.lexically_relative(home);
+    const bool in_home = !below_home.empty() && *below_home.begin() != "..";
+    picker_root_ = in_home ? home.string() : "/";
+    local_path_.clear();
+    for (const auto& part : in_home ? below_home : dest.relative_path()) {
+        if (!part.empty() && part != ".") {
+            local_path_.push_back(part.string());
+        }
+    }
+    // The download folder may not exist yet: start in the nearest one that does.
+    while (!local_path_.empty() && !std::filesystem::is_directory(local_dir())) {
+        local_path_.pop_back();
+    }
+    load_local();
+}
+
+void BrowserScreen::leave_folder_picker(bool download_here) {
+    const std::string dest = local_dir();
+    auto selection = std::move(folder_for_);
+    folder_for_.clear();
+    picking_ = false;
+    choosing_folder_ = false;
+    marked_ = std::move(saved_marks_);
+    saved_marks_.clear();
+    load(remote_selection_);
+    if (download_here) {
+        download_to(std::move(selection), dest);
+    }
+}
+
+void BrowserScreen::new_local_folder() {
+    const std::string dir = local_dir();
+    ask_text("New folder in " + display_path(dir), false, [this, dir](const std::string& name) {
+        if (const auto problem = remote::validate_name(name, remote::Protocol::Sftp); !problem.empty()) {
+            inform(problem, name);
+            return;
+        }
+        std::error_code error;
+        const auto path = std::filesystem::path(dir) / name;
+        if (std::filesystem::exists(path, error)) {
+            inform("There's already something with that name", name);
+            return;
+        }
+        if (!std::filesystem::create_directory(path, error)) {
+            inform("Couldn't create the folder: " + error.message(), name);
+            return;
+        }
+        toast().show("Folder created", view::widgets::ToastTone::Success);
+        local_path_.push_back(name);  // straight into it: 5 then saves there
+        load_local();
+    });
+}
+
 void BrowserScreen::show_actions() {
     const auto order = view_model().sort_order();
     const auto sort_item = [this, order](const char* label, model::SortOrder item_order) {
@@ -631,6 +738,12 @@ void BrowserScreen::show_actions() {
     };
 
     std::vector<view::widgets::MenuItem> items;
+    if (!picking_ && selected_entry()) {
+        auto chosen = chosen_entries();
+        const std::string count = marked_.empty() ? "" : std::to_string(chosen.size());
+        items.push_back({view::ICON_DOWNLOAD, "Download to...", count,
+                         [this, chosen]() { choose_download_folder(chosen); }});
+    }
     if (selected_entry()) {
         items.push_back({view::ICON_INFO, "Details", "", [this]() { show_info(); }});
     }
@@ -644,7 +757,7 @@ void BrowserScreen::show_actions() {
                          view_model().set_show_hidden(!hidden);
                          apply_view(keep);
                      }});
-    if (!entries_.empty() && marked_.size() < entries_.size()) {
+    if (!choosing_folder_ && !entries_.empty() && marked_.size() < entries_.size()) {
         items.push_back({view::ICON_CHECKBOX_ON, "Select all", "", [this]() { mark_all(); }});
     }
     if (!marked_.empty()) {
@@ -652,8 +765,9 @@ void BrowserScreen::show_actions() {
                          [this]() { clear_marks(); }});
     }
     items.push_back({view::ICON_REFRESH, "Refresh", "", [this]() { reload_current(); }});
-    const std::string title =
-        picking_ ? "Upload from " + display_path(local_dir()) : location();
+    const std::string title = choosing_folder_ ? "Save in " + display_path(local_dir())
+                              : picking_       ? "Upload from " + display_path(local_dir())
+                                               : location();
     show_menu(title, std::move(items));
 }
 
@@ -719,7 +833,8 @@ void BrowserScreen::ask_conflicts(std::size_t conflicts,
                                   const std::string& question,
                                   const std::string& name,
                                   const std::string& verb,
-                                  std::function<void(remote::ConflictPolicy)> go) {
+                                  std::function<void(remote::ConflictPolicy)> go,
+                                  std::function<void()> elsewhere) {
     const auto choice = view_model().existing_files();
     if (choice != model::ExistingFiles::Ask) {
         if (choice == model::ExistingFiles::Skip && conflicts >= files) {
@@ -735,7 +850,8 @@ void BrowserScreen::ask_conflicts(std::size_t conflicts,
         const std::string there =
             files == 1 ? "It's already there" : std::to_string(conflicts) + " already there";
         confirm(question + " " + there + ": " + what + ".", name, verb,
-                choice == model::ExistingFiles::Replace, [go, policy]() { go(policy); });
+                choice == model::ExistingFiles::Replace, [go, policy]() { go(policy); },
+                "", elsewhere ? "Tab: save somewhere else" : "", elsewhere);
         return;
     }
     const std::string title =
@@ -745,6 +861,9 @@ void BrowserScreen::ask_conflicts(std::size_t conflicts,
     items.push_back({view::ICON_REFRESH, "Replace", "", [go]() { go(remote::ConflictPolicy::Replace); }});
     if (files > conflicts) {
         items.push_back({view::ICON_SKIP, "Skip existing", "", [go]() { go(remote::ConflictPolicy::Skip); }});
+    }
+    if (elsewhere) {
+        items.push_back({view::ICON_FOLDER, "Save somewhere else", "", elsewhere});
     }
     items.push_back({view::ICON_CANCEL, "Cancel", "", nullptr});
     show_menu(title, std::move(items));
@@ -789,21 +908,23 @@ void BrowserScreen::run_transfer(const std::string& title,
 }
 
 void BrowserScreen::start_download() {
-    const std::vector<remote::Entry> selection = chosen_entries();
+    download_to(chosen_entries(), download_dir_);
+}
+
+void BrowserScreen::download_to(std::vector<remote::Entry> selection, const std::string& dest) {
     if (selection.empty()) {
         return;
     }
     auto plan = std::make_shared<remote::DownloadPlan>();
     const std::string remote_dir = remote::join_path(path_);
     const std::string name = describe(selection);
-    const std::string dest = download_dir_;
 
     prepare(
         name,
         [=](remote::RemoteFs& fs, const std::atomic<bool>& cancel, std::string& error) {
             return remote::plan_download(fs, remote_dir, selection, dest, *plan, error, &cancel);
         },
-        [this, plan, name, dest]() {
+        [this, plan, name, dest, selection]() {
             if (plan->files.empty()) {
                 inform("Nothing to download: the folder is empty", name);
                 return;
@@ -829,18 +950,22 @@ void BrowserScreen::start_download() {
                                 message += " (" + std::to_string(result.skipped) + " skipped)";
                             }
                             toast().show(message, view::widgets::ToastTone::Success, 3500);
+                            platform::play_sound(platform::Sound::Notice);
                         } else if (result.cancelled) {
                             toast().show("Download cancelled");
                         } else {
+                            platform::play_sound(platform::Sound::Error);
                             inform("Download failed: " + result.error, result.failed_item);
                         }
                     });
             };
             const std::string question = "Download " + summary(plan->files.size(), plan->total_bytes) + "?";
+            const auto elsewhere = [this, selection]() { choose_download_folder(selection); };
             if (plan->conflicts == 0) {
-                confirm(question, name, "Download", false, [go]() { go(remote::ConflictPolicy::Replace); });
+                confirm(question, name, "Download", false, [go]() { go(remote::ConflictPolicy::Replace); },
+                        "To " + display_path(dest), "Tab: change folder", elsewhere);
             } else {
-                ask_conflicts(plan->conflicts, plan->files.size(), question, name, "Download", go);
+                ask_conflicts(plan->conflicts, plan->files.size(), question, name, "Download", go, elsewhere);
             }
         });
 }
@@ -890,10 +1015,12 @@ void BrowserScreen::start_upload() {
                                 message += " (" + std::to_string(result.skipped) + " skipped)";
                             }
                             toast().show(message, view::widgets::ToastTone::Success, 3500);
+                            platform::play_sound(platform::Sound::Notice);
                             leave_picker(name);  // back to the share, on the new item
                         } else if (result.cancelled) {
                             toast().show("Upload cancelled");
                         } else {
+                            platform::play_sound(platform::Sound::Error);
                             inform("Upload failed: " + result.error, result.failed_item);
                         }
                     });
@@ -1106,6 +1233,18 @@ void BrowserScreen::progress_timer_cb(lv_timer_t* timer) {
 }
 
 view::widgets::HelpContent BrowserScreen::help() const {
+    if (choosing_folder_) {
+        return {"Choose where to save",
+                {
+                    {"F / X", "Move up / down"},
+                    {"Enter / C", "Open folder"},
+                    {"5", "Save the download here"},
+                    {"6", "New folder here"},
+                    {"Esc / Z", "Up a folder; at the top, cancel"},
+                    {"Tab", "Sort, hidden files"},
+                    {"R", "Refresh"},
+                }};
+    }
     if (picking_) {
         return {"Choose what to upload",
                 {
@@ -1125,7 +1264,7 @@ view::widgets::HelpContent BrowserScreen::help() const {
                 {"6 / 7 / 8", "New folder / rename / delete"},
                 {"Space", "Mark several (for 4 and 8)"},
                 {"Esc / Z", "Clear marks, up a folder"},
-                {"Tab", "Sort, hidden, select all"},
+                {"Tab", "Download to..., sort, more"},
                 {"R", "Refresh"},
             }};
 }

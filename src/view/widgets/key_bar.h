@@ -43,6 +43,10 @@ public:
     void set_actions(const std::vector<KeyAction>& actions);
     void set_hints(const std::vector<KeyHint>& hints);
 
+    // Whether key '4' to '8' does something right now: an enabled icon, or a
+    // hint for that key.
+    bool offers(uint32_t key) const;
+
 private:
     struct Slot {
         lv_obj_t* icon{nullptr};
@@ -53,6 +57,7 @@ private:
     app::AssetManager& assets_;
     std::array<Slot, 5> slots_{};
     lv_obj_t* hint_row_{nullptr};
+    std::string live_keys_;  // the keys offers() answers yes for
 };
 
 } // namespace view::widgets

@@ -72,6 +72,7 @@ private:
         bool bound_marked{false};
     };
 
+    bool move_for_key(uint32_t key);
     void render();
     void bind_row(Row& row, std::size_t index);
     void update_scrollbar();

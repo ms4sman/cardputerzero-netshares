@@ -6,6 +6,8 @@
 
 #include "asset_manager.h"
 #include "base_viewmodel.h"
+#include "keys.h"
+#include "system_sounds.h"
 #include "theme.h"
 
 #include <utility>
@@ -103,6 +105,24 @@ void ConfirmDialog::build() {
     lv_obj_set_style_text_color(code_, lv_color_white(), 0);
     lv_obj_add_flag(code_, LV_OBJ_FLAG_HIDDEN);
 
+    // A third choice, on Tab (set_alternative()): a detail line (where a
+    // download goes) and the hint, each one line, cut at the end.
+    alternative_detail_ = lv_label_create(text_area);
+    lv_obj_set_size(alternative_detail_, kPanelWidth - 24, lv_font_get_line_height(prompt_font));
+    lv_label_set_long_mode(alternative_detail_, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(alternative_detail_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(alternative_detail_, prompt_font, 0);
+    lv_obj_set_style_text_color(alternative_detail_, lv_color_hex(0xBCBCBC), 0);
+    lv_obj_add_flag(alternative_detail_, LV_OBJ_FLAG_HIDDEN);
+
+    alternative_ = lv_label_create(text_area);
+    lv_obj_set_size(alternative_, kPanelWidth - 24, lv_font_get_line_height(prompt_font));
+    lv_label_set_long_mode(alternative_, LV_LABEL_LONG_DOT);
+    lv_obj_set_style_text_align(alternative_, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(alternative_, prompt_font, 0);
+    lv_obj_set_style_text_color(alternative_, lv_color_hex(0x8E8E8E), 0);
+    lv_obj_add_flag(alternative_, LV_OBJ_FLAG_HIDDEN);
+
     // Buttons sized to their labels ("Enter: OK" to "Enter: Download"),
     // centred as a row; with Cancel hidden, OK sits in the middle.
     auto* buttons = lv_obj_create(panel);
@@ -156,6 +176,9 @@ void ConfirmDialog::show(const std::string& prompt,
     lv_obj_set_style_text_color(confirm_label_, destructive ? lv_color_hex(0xFFECEC) : colors.on_primary, 0);
 
     on_confirm_ = std::move(on_confirm);
+    on_alternative_ = nullptr;
+    lv_obj_add_flag(alternative_detail_, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_flag(alternative_, LV_OBJ_FLAG_HIDDEN);
     lv_obj_move_foreground(core_obj_);
     lv_obj_remove_flag(core_obj_, LV_OBJ_FLAG_HIDDEN);
 }
@@ -169,6 +192,22 @@ void ConfirmDialog::show_code(const std::string& prompt,
     show(prompt, "", confirm_label, destructive, std::move(on_confirm), show_cancel);
     lv_label_set_text(code_, code.c_str());
     lv_obj_remove_flag(code_, LV_OBJ_FLAG_HIDDEN);
+}
+
+void ConfirmDialog::set_alternative(const std::string& detail, const std::string& hint,
+                                    std::function<void()> on_tab) {
+    if (!core_obj_) {
+        return;
+    }
+    on_alternative_ = std::move(on_tab);
+    lv_label_set_text(alternative_detail_, detail.c_str());
+    if (detail.empty()) {
+        lv_obj_add_flag(alternative_detail_, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_remove_flag(alternative_detail_, LV_OBJ_FLAG_HIDDEN);
+    }
+    lv_label_set_text(alternative_, hint.c_str());
+    lv_obj_remove_flag(alternative_, LV_OBJ_FLAG_HIDDEN);
 }
 
 void ConfirmDialog::hide() {
@@ -190,12 +229,21 @@ bool ConfirmDialog::handle_key(uint32_t key) {
         // Move the callback out first: it may destroy this dialog's screen.
         auto callback = std::move(on_confirm_);
         on_confirm_ = nullptr;
+        on_alternative_ = nullptr;
         if (callback) {
             callback();
         }
     } else if (key == LV_KEY_ESC) {
         hide();
         on_confirm_ = nullptr;
+        on_alternative_ = nullptr;
+    } else if (key == platform::kKeyTab && on_alternative_) {
+        platform::play_sound(platform::Sound::Select);
+        hide();
+        auto callback = std::move(on_alternative_);
+        on_alternative_ = nullptr;
+        on_confirm_ = nullptr;
+        callback();
     }
     return true;
 }
