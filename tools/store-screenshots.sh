@@ -30,9 +30,18 @@ username=anna
 remember_password=no
 
 [server]
-name=Office PC
-host=office-pc
-share=Documents
+type=sftp
+name=Raspberry Pi
+host=raspberrypi.local
+username=pi
+remember_password=no
+
+[server]
+type=webdav
+https=yes
+name=Nextcloud
+host=cloud.example.com
+share=/remote.php/dav/files/anna/
 username=anna
 remember_password=no
 EOF
@@ -45,11 +54,12 @@ fi
 
 waits() { printf 'WAIT %.0s' $(seq 1 "$1"); }
 
-# Servers list -> connect to Tower (opens the media share) -> select Music ->
-# download the "Road trip" folder at a realistic 4.5 MB/s -> cancel ->
-# open the upload picker.
+# Servers list -> connect to Tower (opens the media share) -> mark two files ->
+# clear the marks, select Music -> download the "Road trip" folder at a
+# realistic 4.5 MB/s -> cancel -> open the upload picker.
 KEYS="$(waits 4) SHOT:servers \
-ENTER $(waits 4) DOWN DOWN SHOT:browse \
+ENTER $(waits 4) END UP UP SPACE SPACE $(waits 2) SHOT:browse \
+ESC WAIT HOME DOWN DOWN \
 ENTER $(waits 4) 4 $(waits 4) ENTER $(waits 40) SHOT:transfer \
 ESC $(waits 30) UP 5 $(waits 3) SHOT:upload QUIT"
 

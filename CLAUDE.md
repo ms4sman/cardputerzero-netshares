@@ -1,7 +1,7 @@
 # NetShares: project rules
 
-NetShares is an open-source (MIT) CardputerZero store app for browsing SMB shares and moving files
-between them and the device. C++17 + LVGL 9.5 + CMake, derived from the official CardputerZero Template.
+NetShares is an open-source (MIT) CardputerZero store app for browsing SMB, SFTP and WebDAV servers and
+moving files between them and the device. C++17 + LVGL 9.5 + CMake, derived from the official CardputerZero Template.
 Design, phases and key layout: [docs/ROADMAP.md](docs/ROADMAP.md). Builds: [docs/BUILDING.md](docs/BUILDING.md).
 
 ## Hard platform constraints (store will reject otherwise)
@@ -37,7 +37,7 @@ Design, phases and key layout: [docs/ROADMAP.md](docs/ROADMAP.md). Builds: [docs
   `lv_delay_ms` busy-waits, which kept a core at ~97% even when idle.
 - The CardputerZero keyboard driver has no autorepeat: held keys repeat in software (`platform/linux_input.cpp`).
 - Transfers write to a temporary name and rename on success; clean up partial files on cancel, error or exit.
-- UI code depends only on the `RemoteFs` interface, never on libsmb2 directly.
+- UI code depends only on the `RemoteFs` interface, never on libsmb2, libssh or libcurl directly.
   Network calls go through `remote::Worker`; completions check the screen's `alive_token()`.
 - libsmb2 is Debian's 6.2 (`Depends: libsmb2-6`). Its quirks are documented in
   `src/remote/smb/smb_fs.cpp` (forced NTLM, guest on SMB 3.0.2, no `smb2_get_nterror` export).

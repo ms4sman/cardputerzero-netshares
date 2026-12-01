@@ -72,6 +72,7 @@ shares that require SMB 3 encryption, SFTP through [libssh](https://www.libssh.o
 | `7` | | Rename |
 | `8` | Delete server | Delete (the marked items, or the one under the cursor) |
 | `Tab` | Settings and About | Download to another folder, details, sort, hidden files, select all, refresh |
+| `R` | | Refresh (also on the list of shares) |
 | `Fn`+`H` | Help for the current screen | Help for the current screen |
 
 In the server form, choose SMB, SFTP or WebDAV on the Type row (`Space`), type into the fields and use
@@ -82,7 +83,7 @@ split into host, HTTPS and path when saved.
 
 ## Install
 
-From the CardputerZero Store (once published), or build it yourself: see [docs/BUILDING.md](docs/BUILDING.md).
+From the CardputerZero Store, or build it yourself: see [docs/BUILDING.md](docs/BUILDING.md).
 
 Saved servers are stored in `~/.config/netshares/servers.conf`, readable only by your user. Remembered
 passwords are kept there in plain text, protected by the file permissions; turn off "Remember password"

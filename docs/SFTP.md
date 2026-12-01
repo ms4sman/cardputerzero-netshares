@@ -1,7 +1,7 @@
 # SFTP support: design
 
-Status: phases 1–4 done on `dev` (2026-11-28), and key files (phase 6, first planned for 1.2) on
-2026-11-30, so they can ship together in 1.1. Next: phase 5 (release), after 1.0.x.
+Status: done, shipping in 1.1 with WebDAV. Phases 1–4 finished on 2026-11-28 and key files (phase 6,
+first planned for 1.2) on 2026-11-30; phase 5 is the 1.1 release.
 
 ## Goal
 

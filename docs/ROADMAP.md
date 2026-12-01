@@ -2,8 +2,8 @@
 
 ## Goal
 
-Get files between SMB shares (mainly a home NAS) and the CardputerZero directly on the device,
-with the basic file operations anyone would expect. It doesn't need to be fancy.
+Get files between file servers (SMB shares on a home NAS, SFTP, WebDAV) and the CardputerZero
+directly on the device, with the basic file operations anyone would expect. It doesn't need to be fancy.
 
 ## Decisions
 
@@ -12,7 +12,7 @@ with the basic file operations anyone would expect. It doesn't need to be fancy.
 | Base | CardputerZero Template (C++17, LVGL 9.5, CMake) | Official starting point; matches the store's packaging checks and the look of the official apps. |
 | SMB implementation | libsmb2, in user space | Apps must not run as root, which rules out `mount -t cifs`. libsmb2 is small, supports SMB 2/3 including SMB 3 encryption, and can list shares. |
 | libsmb2 delivery | `Depends: libsmb2-6` (Debian 13 main, version 6.2) | Installed automatically by apt; nothing bundled. LGPL-2.1, linked dynamically. Cross builds fetch the arm64 packages from Debian with pinned SHA-256. |
-| Protocol scope | SMB in 1.0; SFTP from 1.1 (libssh, see [SFTP.md](SFTP.md)); behind a `RemoteFs` interface | WebDAV, NFS and FTP/FTPS can be added as further backends. |
+| Protocol scope | SMB in 1.0; SFTP (libssh, see [SFTP.md](SFTP.md)) and WebDAV (libcurl + expat, see [WEBDAV.md](WEBDAV.md)) from 1.1; behind a `RemoteFs` interface | NFS and FTP/FTPS can be added as further backends. |
 | Name | NetShares / `netshares`, share code `NSHR` | Generic, so it doesn't lock the app to SMB. The package name and share code are **permanent after the first publish**. |
 | Downloads go to | `~/Downloads/NetShares/` | `~/Downloads` is what other store apps (ZeroSend) use. Changeable in Settings (Tab on the server list); saved in `~/.config/netshares/settings.conf`. |
 | Servers | `~/.config/netshares/servers.conf` (store guideline), mode `0600` in a `0700` folder | Remembered passwords are plain text, protected by the file permissions; per-server "Remember password" can turn that off. |
@@ -28,17 +28,20 @@ src/
     remote_fs.h    RemoteFs interface (list, stat, read, write, mkdir, rename, delete, free space)
     smb/           libsmb2 backend (and its workarounds for libsmb2 6.2)
     sftp/          libssh backend (host-key checks, pipelined transfers)
-    routing_fs.*   sends each call to the SMB or SFTP backend
+    webdav/        libcurl backend; dav_protocol.* (PROPFIND XML, URLs), dav_cert.* and
+                   trusted_certs.* (self-signed certificates trusted on first use)
+    routing_fs.*   sends each call to the SMB, SFTP or WebDAV backend
     worker.*       background thread for every network call; results posted back to the UI thread
     download.*     plan + run downloads (temp-file-then-rename, conflicts, progress, cancel)
     upload.*       plan + run uploads (same, plus a safe replace on the server)
     file_ops.*     new folder, rename, recursive delete
     listing.*      sorting, hidden files, sizes/dates, names and paths
-    error_text.*   SMB, SSH and SFTP errors as short messages
-  model/         servers and their storage, settings, known SSH hosts (no LVGL types)
+    error_text.*   SMB, SSH, SFTP and HTTP errors as short messages
+  model/         servers and their storage, settings, known SSH hosts, SSH key files, the Gh0st
+                 sounds switch (no LVGL types)
   viewmodel/     UI actions and LVGL subjects
   view/          screens and widgets
-  platform/      keyboard input (software key repeat), display, screenshot
+  platform/      keyboard input (software key repeat), display, screenshot, Gh0st system sounds
   app/           lifecycle, screen routing, key dispatch, desktop simulator and key-script test hook
 ```
 
@@ -49,7 +52,7 @@ Rules:
 - **Transfers write to a temporary name (`.netshares-part`) and rename on success**, so a cancelled or
   interrupted transfer never leaves a truncated file under the real name. Replacing a file on the server
   never risks losing both copies.
-- The UI knows only `RemoteFs`, never libsmb2 or libssh.
+- The UI knows only `RemoteFs`, never libsmb2, libssh or libcurl.
 
 ## UI and keys
 
@@ -71,7 +74,8 @@ DejaVu Sans Mono for sizes, at least 12 px (store guideline).
 | Everywhere | `Esc` back / cancel (on the server list, hold to exit). `Fn`+`H` help for the current screen. |
 | Lists | `F`/`X` or Up/Down move (hold to scroll), `Z`/`C` or Left/Right, PgUp/PgDn page, `Enter` open |
 | Server list | `4` connect, `5` add, `6` edit, `8` delete, `Tab` settings |
-| Share browser | `4` download, `5` upload here, `6` new folder, `7` rename, `8` delete. `Space` marks several items for `4`, `5` (in the picker) and `8`; `Esc` clears marks first. `Tab`: download to..., details, sort, show hidden, select all, refresh |
+| Shares | `Enter` open, `R` refresh |
+| Share browser | `4` download, `5` upload here, `6` new folder, `7` rename, `8` delete, `R` refresh. `Space` marks several items for `4`, `5` (in the picker) and `8`; `Esc` clears marks first. `Tab`: download to..., details, sort, show hidden, select all, refresh |
 | Download folder picker | Folders on the device only. `Enter` open, `5` save here, `6` new folder, `Esc` up / cancel at the top. Opens from "Download to..." or `Tab` in the download dialog (or "Save somewhere else" when files already exist); starts in the download folder |
 | Upload picker | `5` (or `Enter` on a file) upload, `Enter` open folder, `Esc` up / back to the share |
 | Forms | Letters type. A hint bar at the bottom: `Tab` next field, `Enter` save, `Esc` cancel. `Space` ticks a box |
@@ -119,24 +123,37 @@ All built and confirmed on a CardputerZero (Gh0st) against an Unraid server, unl
    server dropped it).
 5. **Downloads:** files and folders; free-space check; one keep-both/replace/skip question; progress
    and cancel. Also fixed: the main loop busy-waited (a core at ~97% even when idle; now ~1%).
-6. **Uploads:** picker over the home folder; server free-space check; safe replace. Leftovers of an
-   interrupted upload (the app killed) are tidied up when the folder is next listed, once over an hour
-   old: unfinished parts deleted, a file caught mid-replace put back.
+6. **Uploads:** picker over the home folder; server free-space check; safe replace. (From 1.1,
+   leftovers of an interrupted upload are tidied up when the folder is next listed, once over an hour
+   old: unfinished parts deleted, a file caught mid-replace put back.)
 7. **File management:** new folder, rename, delete (folders recursively), names checked against SMB's rules.
-8. **Store release:** icon, name, share code, store metadata, screenshots, CI and version 1.0.0 done; the
-   Template's validator passes. Submitted to the store with the demo video; still to do: a test on the stock OS.
+8. **Store release:** version 1.0.0 (SMB only) approved in the store on 2026-12-01.
 
 Guest access is tested against a local Samba server but not yet against Unraid.
 
+### Release 1.1
+
+Built and tested in the desktop simulator (and, where noted, on the CardputerZero with Gh0st):
+
+- **SFTP** with passwords or key files and host-key checking ([SFTP.md](SFTP.md)); speed measured on
+  the device.
+- **WebDAV** over HTTPS or HTTP, with self-signed certificates trusted on first use ([WEBDAV.md](WEBDAV.md)).
+- **Settings and About:** download and upload folders, the answer for existing files, forgetting
+  passwords and server keys; the download-folder settings were confirmed on the device.
+- **Several items at once:** Space marks and moves down, Esc clears the marks first, marks stay in the
+  current folder; Enter, rename and details act on the cursor item.
+- **Leftover cleanup:** unfinished downloads on the device at startup (confirmed on the device), and
+  interrupted uploads on servers when their folder is listed.
+- **Download to another folder** for one download (Tab menu, or Tab in the download dialog).
+- **Gh0st system sounds.**
+
+Before publishing: a check of the whole build on the device and once on the stock OS.
+
 ## Later
 
-- SFTP, with key files (done on `dev`, to be released as 1.1; see [SFTP.md](SFTP.md)); WebDAV (phases 1–4 done on the `webdav` branch, see [WEBDAV.md](WEBDAV.md)), NFS (libnfs,
-  user space), FTP/FTPS.
+- NFS (libnfs, user space), FTP/FTPS.
 - Server discovery (mDNS / WS-Discovery); last connection result in the server list.
-- Selecting several files at once: done on the `multi-select` branch (Space marks and moves down, Esc
-  clears the marks first, marks stay in the current folder; Enter, rename and details act on the cursor
-  item). Resuming transfers; a transfer queue.
-- Maybe later: carrying a selection across folders.
+- Resuming transfers; a transfer queue. Maybe: carrying a selection across folders.
 - WebDAV: Nextcloud's chunked upload, for files over a proxy's size limit (Cloudflare: 100 MB).
 - USB drives in the upload picker (the SD card is the root file system; a stick mounts elsewhere).
 - Text and image preview.

@@ -1,9 +1,9 @@
 # WebDAV support: design
 
-Status: phases 1 to 5 done on the `webdav` branch (2026-11-30): WebDAV works in the app (checked in
-the desktop simulator), with certificate trust for self-signed servers; the live tests pass against
+Status: phases 1 to 5 done (2026-11-30), shipping in 1.1 with SFTP. WebDAV works in the app (checked
+in the desktop simulator), with certificate trust for self-signed servers; the live tests pass against
 Apache (HTTP and HTTPS) and the owner's Nextcloud; the notices and store text are written. Still to
-do: the speed test and a check on the device, then the 1.1 release.
+do before the release: the speed test and a check on the device.
 
 ## Goal
 

@@ -45,10 +45,12 @@ screenshot (fn+J).
 ctest --test-dir build/linux-x86-64 -C Debug --output-on-failure
 ```
 
-They cover the model layer (validation, host:port parsing, saving and loading servers and settings,
-the download-folder check, file permissions) and the remote layer (error messages, sorting and names,
-the worker thread, the download, upload, rename and delete engines against an in-memory server, and
-the cleanup of unfinished downloads), and need no display.
+They cover the model layer (validation, host:port parsing, saving and loading SMB, SFTP and WebDAV
+servers and the settings, the download-folder check, file permissions, known SSH hosts, SSH key files,
+the Gh0st sounds switch) and the remote layer (error messages, sorting and names, the worker thread,
+the download, upload, rename and delete engines against an in-memory server, the cleanup of unfinished
+transfers on the device and on servers, WebDAV's XML and URLs, trusted certificates), and need no
+display. The live SMB, SFTP and WebDAV tests below run only when their test server is set.
 
 ### SMB tests against a local Samba server
 
